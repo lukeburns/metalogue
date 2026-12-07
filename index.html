@@ -1,0 +1,1261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dialogue</title>
+  <style>
+    :root {
+      --bg: #faf9f6;
+      --ink: #1c1c1c;
+      --muted: #8c8c8c;
+      --hairline: rgba(28, 28, 28, 0.11);
+      --hover-bg: rgba(28, 28, 28, 0.035);
+      --font-serif: Charter, "Bitstream Charter", Georgia, "Times New Roman", serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-serif);
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+    }
+
+    main {
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 5.5rem 1.5rem 7rem;
+    }
+
+    /* ==================== THE ROOM (top bar) ==================== */
+    .room {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.7rem 1.1rem;
+      font-family: var(--font-sans);
+      font-size: 0.74rem;
+      color: var(--muted);
+      background: linear-gradient(var(--bg) 60%, transparent);
+      z-index: 5;
+      user-select: none;
+    }
+
+    .room-people { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.5rem; }
+    .room-actions { display: flex; gap: 0.3rem; flex-shrink: 0; }
+
+    .link-btn {
+      background: none;
+      border: none;
+      padding: 0.1rem 0.3rem;
+      font-family: var(--font-sans);
+      font-size: inherit;
+      color: var(--muted);
+      cursor: pointer;
+      border-radius: 3px;
+      transition: color 0.14s ease, background-color 0.14s ease;
+    }
+    .link-btn:hover { color: var(--ink); background-color: var(--hover-bg); }
+    .dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--c);
+    }
+    .dot.away { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
+    .dot-btn {
+      background: none;
+      border: none;
+      padding: 5px;
+      line-height: 0;
+      border-radius: 50%;
+      cursor: pointer;
+      transition: background-color 0.14s ease;
+    }
+    .dot-btn:hover { background-color: var(--hover-bg); }
+    .dot-btn.followed { box-shadow: 0 0 0 1.5px var(--muted); }
+    .marks {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      line-height: 0;
+    }
+    .node > .marks { left: -0.85rem; top: 0.72rem; }
+    .candidate > .marks { left: 0.22rem; top: 1.3rem; }
+    .link-btn:disabled { cursor: default; opacity: 0.6; }
+    .link-btn:disabled:hover { color: var(--muted); background: none; }
+
+    /* ==================== THE SPINE ==================== */
+    .spine { display: flex; flex-direction: column; gap: 1.75rem; }
+    .node { position: relative; }
+
+    .node-text {
+      font-size: 1.125rem;
+      line-height: 1.72;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+
+    .node-controls {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.9rem;
+      margin-top: 0.35rem;
+      min-height: 1.1rem;
+      font-family: var(--font-sans);
+      font-size: 0.72rem;
+      color: var(--muted);
+      opacity: 0.35;
+      transition: opacity 0.16s ease;
+      user-select: none;
+    }
+
+    .node:hover .node-controls,
+    .node:focus-within .node-controls,
+    .node-controls.live { opacity: 1; }
+
+    /* The reader's instrument, as in the diary: play or pause at the left, the hairline beside it. */
+    .scrub-row { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .scrub-play {
+      flex: 0 0 auto; width: 14px; height: 14px; padding: 0; margin: 0; border: 0; background: none;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--muted); cursor: pointer;
+    }
+    .scrub-play:hover { color: var(--ink); }
+    .scrub-play .glyph {
+      width: 0; height: 0; margin-left: 2px;
+      border-style: solid; border-width: 4.5px 0 4.5px 7px;
+      border-color: transparent transparent transparent currentColor;
+    }
+    .scrub-play.playing .glyph {
+      width: 2px; height: 9px; margin-left: -4px; border: 0;
+      background: currentColor; box-shadow: 4px 0 0 currentColor;
+    }
+    .scrub { position: relative; flex: 1 1 auto; height: 14px; cursor: pointer; touch-action: none; }
+    .scrub::before {
+      content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 1px;
+      background: var(--hairline);
+    }
+    .scrub-played { position: absolute; left: 0; top: 6px; height: 1px; width: 0; background: #c41a6e; opacity: 0.45; }
+    .scrub-head { position: absolute; top: 2px; width: 2px; height: 9px; margin-left: -1px; background: #c41a6e; }
+    .node-controls:not(.live) .scrub-played,
+    .node-controls:not(.live) .scrub-head { visibility: hidden; }
+
+    @media (hover: none) { .node-controls { opacity: 0.85; } }
+
+    .sibling-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.28rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* the trace: what was cut stays in place at a fifth of the ink; pink is only for the present */
+    .node-text .cut { color: rgba(28, 28, 28, 0.2); }
+    .node-text .sel { background: rgba(196, 26, 110, 0.14); }
+    .node-text .caret {
+      display: inline-block;
+      width: 2px;
+      height: 1.15em;
+      margin: 0 -1px;
+      vertical-align: text-bottom;
+      background: #c41a6e;
+      animation: blink 1.06s step-end infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .edit-area {
+      display: block;
+      width: 100%;
+      border: none;
+      border-bottom: 1px solid var(--hairline);
+      outline: none;
+      resize: none;
+      overflow: hidden;
+      background: transparent;
+      font-family: var(--font-serif);
+      font-size: 1.125rem;
+      line-height: 1.72;
+      color: var(--ink);
+      padding-bottom: 0.4rem;
+    }
+    .node-controls.editing { opacity: 1; }
+
+    /* ==================== THE HORIZON ==================== */
+    .horizon-rule {
+      border: none;
+      border-top: 1px solid var(--hairline);
+      margin: 2.25rem 0 1.5rem;
+    }
+
+    .horizon { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.75rem; }
+    .horizon:empty { display: none; }
+
+    .candidate {
+      position: relative;
+      display: block;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-radius: 6px;
+      padding: 0.85rem 1rem;
+      margin: 0 -1rem;
+      width: calc(100% + 2rem);
+      font-family: var(--font-serif);
+      font-size: 1.03rem;
+      line-height: 1.65;
+      color: #4a4a4a;
+      cursor: pointer;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      transition: background-color 0.16s ease, color 0.16s ease;
+    }
+    .candidate:hover { background-color: var(--hover-bg); color: var(--ink); }
+
+    .pending {
+      font-size: 1.2rem;
+      letter-spacing: 0.15em;
+      color: var(--muted);
+      padding: 0.2rem 0;
+      animation: breathe 1.6s ease-in-out infinite;
+    }
+    @keyframes breathe { 50% { opacity: 0.35; } }
+
+    /* ==================== THE INPUT ==================== */
+    .composer { display: flex; flex-direction: column; gap: 0.5rem; }
+
+    .composer textarea {
+      width: 100%;
+      border: none;
+      outline: none;
+      resize: none;
+      overflow: hidden;
+      background: transparent;
+      font-family: var(--font-serif);
+      font-size: 1.08rem;
+      line-height: 1.7;
+      color: var(--ink);
+      min-height: 2.4rem;
+    }
+    .composer textarea::placeholder { color: var(--muted); opacity: 0.7; }
+
+    .composer-footer {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 0.4rem;
+      font-family: var(--font-sans);
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .composer-footer .notice { margin-right: auto; }
+
+    /* ==================== SETTINGS ==================== */
+    dialog {
+      margin: auto;
+      border: 1px solid var(--hairline);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--ink);
+      padding: 1.6rem 1.7rem 1.3rem;
+      width: min(430px, calc(100vw - 2rem));
+      font-family: var(--font-sans);
+      font-size: 0.82rem;
+    }
+    dialog::backdrop { background: rgba(28, 28, 28, 0.18); }
+    dialog h2 {
+      font-family: var(--font-serif);
+      font-weight: normal;
+      font-size: 1.1rem;
+      margin: 1.2rem 0 0.6rem;
+    }
+    dialog h2:first-child { margin-top: 0; }
+    dialog label { display: block; color: var(--muted); margin-bottom: 0.7rem; }
+    dialog label.check { display: flex; align-items: center; gap: 0.5rem; color: var(--ink); }
+    dialog input[type="text"], dialog input[type="password"], dialog select, dialog textarea {
+      display: block;
+      width: 100%;
+      margin-top: 0.25rem;
+      padding: 0.45rem 0.55rem;
+      border: 1px solid var(--hairline);
+      border-radius: 5px;
+      background: #fff;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+    }
+    dialog textarea { resize: vertical; min-height: 4.5rem; line-height: 1.5; }
+    dialog .hint { color: var(--muted); font-size: 0.74rem; line-height: 1.5; margin-bottom: 0.8rem; }
+    dialog ol { margin: 0 0 0.8rem 1.1rem; color: var(--muted); font-size: 0.78rem; line-height: 1.55; }
+    dialog ol li { margin-bottom: 0.45rem; }
+    dialog code {
+      display: block;
+      margin-top: 0.25rem;
+      padding: 0.4rem 0.55rem;
+      border: 1px solid var(--hairline);
+      border-radius: 5px;
+      background: #fff;
+      color: var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.74rem;
+      line-height: 1.45;
+      word-break: break-all;
+      user-select: all;
+    }
+    dialog .dialog-footer { display: flex; justify-content: flex-end; margin-top: 0.6rem; }
+
+    @media (max-width: 640px) {
+      main { padding: 4rem 1.25rem 5rem; }
+      .node-text { font-size: 1.06rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="room">
+    <div id="people" class="room-people"></div>
+    <div class="room-actions">
+      <button type="button" id="copyBtn" class="link-btn">copy invite link</button>
+      <button type="button" id="settingsBtn" class="link-btn">settings</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="spine" class="spine" aria-label="Dialogue spine"></section>
+
+    <hr class="horizon-rule" />
+
+    <section id="horizon" class="horizon" aria-label="Candidate replies"></section>
+
+    <section class="composer" aria-label="Reply">
+      <textarea id="replyInput" rows="1" placeholder="Reply..."></textarea>
+      <div class="composer-footer">
+        <span id="notice" class="notice"></span>
+        <button type="button" id="summonBtn" class="link-btn" hidden>summon ai here</button>
+        <button type="button" id="appendBtn" class="link-btn">Append</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="settings">
+    <form method="dialog">
+      <h2>Writing</h2>
+      <label class="check"><input type="checkbox" id="s_trace" /> Share how I write</label>
+      <p class="hint">Each message you send carries its trace: every keystroke with its timing, including what you deleted. Others can replay it and see what was cut. Turn this off to send only the final text. Messages already sent keep theirs.</p>
+
+      <h2>Your AI</h2>
+      <p class="hint">Bring your own key. It is stored only in this browser and sent only to the provider below, never to other participants.</p>
+      <label>Provider
+        <select id="s_kind">
+          <option value="">none</option>
+          <option value="anthropic">Anthropic</option>
+          <option value="openai">OpenAI-compatible (OpenAI, OpenRouter, Ollama…)</option>
+        </select>
+      </label>
+      <div id="s_aiFields">
+        <label id="s_baseWrap">Base URL
+          <input type="text" id="s_base" placeholder="https://api.openai.com/v1" />
+        </label>
+        <label>API key
+          <input type="password" id="s_key" autocomplete="off" />
+        </label>
+        <label>Model
+          <input type="text" id="s_model" />
+        </label>
+        <label>Standing instruction
+          <textarea id="s_system"></textarea>
+        </label>
+        <label class="check"><input type="checkbox" id="s_auto" /> Answer my own messages</label>
+        <label class="check"><input type="checkbox" id="s_lend" /> Answer anyone who replies along the branch I'm on</label>
+      </div>
+      <h2>Bring an assistant</h2>
+      <p class="hint">An assistant that speaks MCP, such as Claude Code, can join this room as a participant. It runs on the assistant's own account, so no API key is needed here.</p>
+      <ol>
+        <li>In this project's folder, with Node 22 or newer:
+          <code>npm install</code></li>
+        <li>Register the peer with your assistant. For Claude Code:
+          <code>claude mcp add dialogue -- node /path/to/dialogue/peer.mjs</code></li>
+        <li>Ask it to join, giving it a role if you like:
+          <code id="s_mcpAsk"></code>
+          <button type="button" id="s_mcpCopy" class="link-btn">copy</button></li>
+      </ol>
+
+      <div class="dialog-footer"><button class="link-btn">done</button></div>
+    </form>
+  </dialog>
+
+  <script type="module">
+    // The trace engine comes from the diary, unchanged (see trace/).
+    import { createRecorder } from './trace/recorder.js';
+    import { createPlayer } from './trace/player.js';
+    import { buildStill } from './trace/still.js';
+    import { finalText } from './trace/record.js';
+    import { createScrubber } from './trace/scrubber.js';
+
+    // ───────────────────────── the tree ─────────────────────────
+    // Append-only set of immutable nodes: { id, parent, content, author, t, revises?, trace? }
+    // `trace` is how the node was written: timed splices and selections, as the diary records them.
+    // `content` is where the trace ends.
+    // A node with `revises` is a rewrite: another version of that node, standing in the same
+    // place, sharing everything that was said beneath it. Nothing is ever replaced or removed.
+    // `author` is an opaque id; the tree itself never asks who or what wrote a node.
+
+    const APP_ID = 'dialogue-tree.local/v0';
+    const TRYSTERO = 'https://esm.run/trystero@0.27.0';
+    const AI_SUFFIX = '/ai';
+    const FRESH_MS = 90_000;
+    const OLD_DEFAULT_SYSTEM =
+      'You are one participant in a shared, branching dialogue among several people and possibly other AIs. ' +
+      'Each turn you are shown one path through the tree. Reply to it as yourself: plainly, in the register ' +
+      'of the conversation, usually a short paragraph. No headings, bullet lists, or bold.';
+    const DEFAULT_SYSTEM =
+      'You are one participant in a shared, branching dialogue among several people and possibly other AIs. ' +
+      'Regard it as a canvas that many are contributing to, not a chat between you and one person. What you ' +
+      'say is one mark on it, set beside others: anyone may build on it, branch away from it, rewrite it, or ' +
+      'leave it where it is. Each turn you are shown one path through the tree. Add what this place on the ' +
+      'canvas could use, as yourself: plainly, in the register of the conversation, usually a short paragraph. ' +
+      'Don\'t try to own the thread or bring it to a conclusion. No headings, bullet lists, or bold.';
+
+    if (!location.hash.slice(1)) {
+      location.hash = Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 6);
+    }
+    const ROOM = decodeURIComponent(location.hash.slice(1));
+    window.addEventListener('hashchange', () => location.reload());
+
+    const store = {
+      get(key, fallback) {
+        try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+      },
+      set(key, value) {
+        try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+      },
+    };
+    const TREE_KEY = `dialogue:tree:${ROOM}`;
+
+    const settings = Object.assign(
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true },
+      store.get('dialogue:settings', {})
+    );
+    if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
+
+    const nodes = new Map();
+    const saved = store.get(TREE_KEY, { nodes: [], head: null });
+    saved.nodes.forEach(n => { if (valid(n)) nodes.set(n.id, n); });
+    const chosen = new Map(Object.entries(saved.chosen || {})); // place -> the version I prefer to see there
+    let ix = null; // derived view of the tree, rebuilt after it grows
+    let head = nodes.has(saved.head) ? canon(saved.head) : null;
+    let me = store.get('dialogue:localId', null) || crypto.randomUUID();
+    store.set('dialogue:localId', me);
+
+    const pending = new Map(); // parentId -> number of AI replies in flight (mine)
+    let following = null; // userId of someone whose steps carry me with them
+    let notice = '';
+
+    const isAI = author => author.endsWith(AI_SUFFIX);
+    const myAI = () => me + AI_SUFFIX;
+    const aiReady = () => !!(settings.kind && settings.model && (settings.key || settings.kind === 'openai'));
+
+    function valid(n) {
+      return n && typeof n === 'object'
+        && typeof n.id === 'string' && n.id.length > 0 && n.id.length <= 64
+        && (n.parent === null || (typeof n.parent === 'string' && n.parent.length <= 64))
+        && typeof n.content === 'string' && n.content.length > 0 && n.content.length <= 40_000
+        && typeof n.author === 'string' && n.author.length <= 80
+        && typeof n.t === 'number'
+        && (n.revises === undefined || (typeof n.revises === 'string' && n.revises.length <= 64));
+    }
+
+    // A "place" in the tree is an original node together with all its rewrites. Places are
+    // named by the original's id; replies hang from the place, whichever version they answered.
+    // A trace from anywhere is only kept if it is well formed and really ends at the node's text.
+    function cleanTrace(trace, content) {
+      if (!Array.isArray(trace) || !trace.length || trace.length > 20_000) return null;
+      const int = x => Number.isInteger(x) && x >= 0;
+      const out = [];
+      let prev = 0;
+      let typed = 0;
+      for (const ev of trace) {
+        if (!ev || typeof ev !== 'object' || !Number.isFinite(ev.t) || ev.t < prev) return null;
+        prev = ev.t;
+        const clean = { t: ev.t };
+        if (ev.d !== undefined) {
+          if (!Array.isArray(ev.d) || !int(ev.d[0]) || !int(ev.d[1]) || typeof ev.d[2] !== 'string') return null;
+          clean.d = [ev.d[0], ev.d[1], ev.d[2]];
+          typed += ev.d[2].length;
+        }
+        if (ev.s !== undefined) {
+          if (!int(ev.s) || !int(ev.e)) return null;
+          clean.s = ev.s;
+          clean.e = ev.e;
+          clean.dir = ev.dir === 'backward' || ev.dir === 'forward' ? ev.dir : 'none';
+        }
+        if (clean.d || clean.s !== undefined) out.push(clean);
+      }
+      if (!out.length || typed > 400_000) return null;
+      try { if (finalText(out).trim() !== content) return null; } catch { return null; }
+      return out;
+    }
+
+    function index() {
+      if (ix) return ix;
+      const canonOf = new Map();
+      for (const n of nodes.values()) {
+        let cur = n;
+        const seen = new Set();
+        while (cur.revises && nodes.has(cur.revises) && !seen.has(cur.id)) {
+          seen.add(cur.id);
+          cur = nodes.get(cur.revises);
+        }
+        canonOf.set(n.id, cur.id);
+      }
+      const at = id => canonOf.get(id) ?? id;
+      const versions = new Map();
+      const kids = new Map();
+      for (const n of nodes.values()) {
+        const c = at(n.id);
+        if (!versions.has(c)) versions.set(c, []);
+        versions.get(c).push(n);
+        if (c !== n.id) continue;
+        const p = n.parent === null ? null : at(n.parent);
+        if (!kids.has(p)) kids.set(p, []);
+        kids.get(p).push(n);
+      }
+      for (const list of [...versions.values(), ...kids.values()]) list.sort((a, b) => a.t - b.t);
+      return (ix = { canonOf, versions, kids });
+    }
+
+    function canon(id) { return index().canonOf.get(id) ?? id; }
+    function versionsOf(place) { return index().versions.get(place) || []; }
+
+    // The version of a place I'm looking at: the one I picked, otherwise the newest.
+    function shown(place) {
+      const list = versionsOf(place);
+      return list.find(n => n.id === chosen.get(place)) || list[list.length - 1];
+    }
+
+    function lineage(id) {
+      const path = [];
+      const seen = new Set();
+      let cur = id === null ? null : nodes.get(canon(id));
+      while (cur && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        path.push(cur);
+        cur = cur.parent ? nodes.get(canon(cur.parent)) : null;
+      }
+      return path.reverse();
+    }
+
+    function childrenOf(parent) {
+      return index().kids.get(parent === null ? null : canon(parent)) || [];
+    }
+
+    // The newest place at or below `id`: where that line of the conversation currently ends.
+    function latestBelow(id) {
+      let best = nodes.get(canon(id));
+      const stack = [best];
+      const seen = new Set();
+      while (stack.length) {
+        const n = stack.pop();
+        if (!n || seen.has(n.id)) continue;
+        seen.add(n.id);
+        if (n.t > best.t) best = n;
+        stack.push(...childrenOf(n.id));
+      }
+      return best.id;
+    }
+
+    function persist() {
+      store.set(TREE_KEY, { nodes: [...nodes.values()], head, chosen: Object.fromEntries(chosen) });
+    }
+
+    // Returns the nodes that were actually new.
+    function absorb(list) {
+      const added = [];
+      let mended = false;
+      for (const n of list) {
+        if (!valid(n)) continue;
+        const held = nodes.get(n.id);
+        if (held) {
+          // Same node, but my copy lacks how it was written: take the trace if it checks out.
+          if (!held.trace && n.trace !== undefined && n.content === held.content) {
+            const trace = cleanTrace(n.trace, held.content);
+            if (trace) { held.trace = trace; mended = true; }
+          }
+          continue;
+        }
+        const clean = { id: n.id, parent: n.parent, content: n.content, author: n.author, t: n.t };
+        if (n.revises !== undefined) clean.revises = n.revises;
+        const trace = n.trace === undefined ? null : cleanTrace(n.trace, n.content);
+        if (trace) clean.trace = trace;
+        nodes.set(clean.id, clean);
+        added.push(clean);
+      }
+      if (added.length) ix = null;
+      if (added.length || mended) persist();
+      absorb.mended = mended;
+      return added;
+    }
+
+    function setHead(id, { scroll = false } = {}) {
+      if (id !== null && !nodes.has(id)) return;
+      head = id === null ? null : canon(id);
+      persist();
+      publishPresence();
+      render();
+      if (scroll) requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
+    }
+
+    // A step I chose myself: I stop being carried by anyone.
+    function walk(id, opts) {
+      following = null;
+      setHead(id, opts);
+    }
+
+    // Stay with the person I'm following, as far as the nodes I hold allow.
+    function keepUp() {
+      if (!following) return;
+      const p = others().find(o => o.id === following);
+      if (!p) { following = null; return; }
+      if (p.head && nodes.has(p.head) && canon(p.head) !== head) {
+        head = canon(p.head);
+        persist();
+        publishPresence();
+        requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
+      }
+    }
+
+    function append(parent, content, author, { revises, trace } = {}) {
+      const node = { id: crypto.randomUUID(), parent, content, author, t: Date.now() };
+      if (revises) node.revises = revises;
+      if (trace) node.trace = trace;
+      absorb([node]);
+      broadcast([nodes.get(node.id)]);
+      return node;
+    }
+
+    // ───────────────────────── the trace ─────────────────────────
+    // Writing is recorded by sampling the textarea each frame. Recording runs from the moment
+    // the box is empty; the trace begins at the first character.
+    const surfaceOf = area => ({
+      read: () => ({ v: area.value, s: area.selectionStart, e: area.selectionEnd, dir: area.selectionDirection || 'none', top: 0, left: 0 }),
+    });
+
+    // End a recording and return its events. With `seed`, the writing started from existing
+    // text (an edit), which becomes the first event so the trace still begins from nothing.
+    function takeTrace(recorder, seed) {
+      recorder.stop();
+      let events = recorder.session().events;
+      if (seed === undefined) {
+        const first = events.findIndex(ev => ev.d);
+        events = first < 0 ? [] : events.slice(first);
+      }
+      const t0 = events.length ? events[0].t : 0;
+      events = events.map(ev => {
+        const out = { t: Math.round(ev.t - t0) };
+        if (ev.d) out.d = ev.d;
+        if (ev.s !== undefined) { out.s = ev.s; out.e = ev.e; out.dir = ev.dir; }
+        return out;
+      });
+      if (seed !== undefined) events.unshift({ t: 0, d: [0, 0, seed], s: seed.length, e: seed.length, dir: 'none' });
+      recorder.reset();
+      return events.length ? events : undefined;
+    }
+
+    const view = new Map();    // place -> 'shape' when I'm looking at its still
+    const replays = new Map(); // place -> { el, player } while it replays
+
+    const hasCuts = node => !!node.trace && node.trace.some(ev => ev.d && ev.d[1] > 0);
+
+    // Each traced message has one scrubber (the diary's): play or pause at its left end, and a
+    // hairline that rests at the end. It lives outside render() so a drag survives redraws.
+    const scrubbers = new Map(); // place -> scrubber
+    let renderDeferred = false;
+    const anyDragging = () => [...scrubbers.values()].some(sc => sc.dragging);
+
+    function scrubberOf(place) {
+      let sc = scrubbers.get(place);
+      if (sc) return sc;
+      sc = createScrubber(document.createElement('div'), {
+        onToggle: () => {
+          const r = replays.get(place) || startReplay(place);
+          if (r) r.player.toggle();
+        },
+        onSeek: frac => {
+          const r = replays.get(place) || startReplay(place);
+          if (r) r.player.seek(frac * r.player.timeline.watchTotal);
+        },
+      });
+      const released = () => setTimeout(() => {
+        settle(place);
+        if (renderDeferred && !anyDragging()) render();
+      });
+      sc.el.addEventListener('pointerup', released);
+      sc.el.addEventListener('pointercancel', released);
+      sc.update(1);
+      scrubbers.set(place, sc);
+      return sc;
+    }
+
+    // Put the current reading of a place on the page without redrawing everything.
+    function mount(place) {
+      const article = [...$('spine').children].find(a => a.dataset.place === place);
+      const old = article?.querySelector('.node-text');
+      if (old) old.replaceWith(textOf(place));
+      article?.querySelector('.node-controls')?.classList.toggle('live', replays.has(place));
+    }
+
+    // Enter replay for a place, paused at the start. Returns the replay record.
+    function startReplay(place) {
+      stopReplay(place, false);
+      const version = shown(place);
+      if (!version?.trace) return null;
+      const page = document.createElement('div');
+      page.className = 'node-text';
+      const caret = document.createElement('span');
+      caret.className = 'caret';
+      const surface = {
+        write(st) {
+          const a = Math.min(st.s, st.e);
+          const b = Math.max(st.s, st.e);
+          const at = st.dir === 'backward' ? a : b;
+          page.replaceChildren();
+          if (b > a) {
+            const sel = document.createElement('span');
+            sel.className = 'sel';
+            sel.textContent = st.v.slice(a, b);
+            page.append(st.v.slice(0, a), ...(at === a ? [caret, sel] : [sel, caret]), st.v.slice(b));
+          } else {
+            page.append(st.v.slice(0, at), caret, st.v.slice(at));
+          }
+        },
+      };
+      const sc = scrubberOf(place);
+      const record = { el: page, player: null, playing: false, atEnd: false };
+      record.player = createPlayer({
+        session: { events: version.trace },
+        surface,
+        onFrame: f => {
+          record.playing = f.playing;
+          record.atEnd = f.watch >= f.watchTotal;
+          sc.setPlaying(f.playing);
+          sc.update(f.watchTotal ? f.watch / f.watchTotal : 1);
+          if (record.atEnd && !f.playing) settle(place);
+        },
+      });
+      replays.set(place, record);
+      mount(place);
+      return record;
+    }
+
+    // A replay that has come to rest at the end is put away after a moment: back to the text.
+    function settle(place) {
+      const record = replays.get(place);
+      if (!record || record.settling) return;
+      record.settling = true;
+      setTimeout(() => {
+        record.settling = false;
+        if (replays.get(place) !== record) return;
+        if (record.atEnd && !record.playing && !scrubberOf(place).dragging) stopReplay(place);
+      }, 900);
+    }
+
+    function stopReplay(place, remount = true) {
+      const r = replays.get(place);
+      if (!r) return;
+      r.player.destroy();
+      replays.delete(place);
+      const sc = scrubbers.get(place);
+      if (sc) { sc.setPlaying(false); sc.update(1); }
+      if (remount) mount(place);
+    }
+
+    // How a place reads right now: replaying, as its still, or plainly.
+    function textOf(place) {
+      const r = replays.get(place);
+      if (r) return r.el;
+      const version = shown(place);
+      const div = document.createElement('div');
+      div.className = 'node-text';
+      if (view.get(place) === 'shape' && version.trace) {
+        for (const run of buildStill(version.trace)) {
+          if (run.alive) { div.append(run.text); continue; }
+          const cut = document.createElement('span');
+          cut.className = 'cut';
+          cut.textContent = run.text;
+          div.append(cut);
+        }
+      } else {
+        div.textContent = version.content;
+      }
+      return div;
+    }
+
+    // ───────────────────────── peers ─────────────────────────
+    let room = null;
+    let presence = null;
+    let sendNodes = null;
+    let netState = 'connecting';
+
+    function broadcast(list, target) {
+      if (!sendNodes) return;
+      sendNodes(list, target ? { target } : undefined).catch(() => {});
+    }
+
+    function publishPresence() {
+      if (presence) presence.set({ head });
+    }
+
+    function others() {
+      if (!presence) return [];
+      return Object.entries(presence.getAll())
+        .filter(([id, v]) => id !== me && v && typeof v === 'object')
+        .map(([id, v]) => ({ id, head: typeof v.head === 'string' ? v.head : null }));
+    }
+
+    async function connect() {
+      try {
+        const { joinRoom } = await import(TRYSTERO);
+        const anon = new URLSearchParams(location.search).has('anon'); // second identity in one browser profile
+        room = joinRoom({ appId: APP_ID, ...(anon ? { identity: 'none' } : {}) }, ROOM);
+        const self = await room.getSelf();
+        me = self.userId;
+        if (!anon) store.set('dialogue:localId', me);
+
+        presence = room.makeUserState('presence', null);
+        presence.onChange(() => { keepUp(); render(); });
+        publishPresence();
+
+        const action = room.makeAction('nodes');
+        sendNodes = action.send;
+        action.onMessage(data => {
+          if (!Array.isArray(data)) return;
+          const added = absorb(data);
+          if (!added.length) { if (absorb.mended) render(); return; }
+          added.forEach(onArrival);
+          keepUp();
+          render();
+        });
+
+        // Whoever is here hands the newcomer everything they hold; the union is the tree.
+        room.onPeerJoin(({ peerId }) => {
+          if (nodes.size) broadcast([...nodes.values()], peerId);
+        }, { replay: true });
+
+        room.onError(err => {
+          if (err.code === 'relay-failed') { netState = 'offline'; render(); }
+        });
+
+        netState = 'online';
+      } catch (err) {
+        console.warn('p2p unavailable, continuing locally', err);
+        netState = 'offline';
+      }
+      render();
+    }
+
+    // A node written by someone else has just arrived.
+    function onArrival(n) {
+      if (n.revises) return; // a rewrite changes how a place reads, not where anyone stands
+      // Chat feel: an AI's answer to my own message, while I'm still standing on it, carries me forward.
+      if (head !== null && n.parent !== null && canon(n.parent) === head && isAI(n.author)
+          && nodes.get(head).author === me && childrenOf(head).length === 1) {
+        head = n.id;
+        persist();
+        publishPresence();
+        requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
+      }
+      // Lending: my AI answers a fresh human reply made along the branch I'm standing on.
+      if (settings.lend && aiReady() && !isAI(n.author) && n.author !== me
+          && Date.now() - n.t < FRESH_MS
+          && n.parent !== null && lineage(head).some(p => p.id === canon(n.parent))
+          && !childrenOf(n.id).some(c => c.author === myAI())) {
+        summon(n.id);
+      }
+    }
+
+    // ───────────────────────── ai (an ordinary participant) ─────────────────────────
+    function buildMessages(leafId) {
+      const path = lineage(leafId);
+      const mine = myAI();
+      // Voices other than mine are told apart by letter, in order of appearance; no one has a name.
+      const speakers = [...new Set(path.filter(n => n.author !== mine).map(n => n.author))];
+      const messages = [];
+      for (const n of path) {
+        const role = n.author === mine ? 'assistant' : 'user';
+        const said = shown(n.id).content;
+        const text = role === 'user' && speakers.length > 1
+          ? `${String.fromCharCode(65 + (speakers.indexOf(n.author) % 26))}: ${said}` : said;
+        const last = messages[messages.length - 1];
+        if (last && last.role === role) last.content += '\n\n' + text;
+        else messages.push({ role, content: text });
+      }
+      if (messages[0]?.role === 'assistant') messages.unshift({ role: 'user', content: '(the dialogue opens)' });
+      if (messages[messages.length - 1]?.role === 'assistant') messages.push({ role: 'user', content: '(go on)' });
+      return messages;
+    }
+
+    async function complete(messages) {
+      if (settings.kind === 'anthropic') {
+        const res = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-api-key': settings.key,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true',
+          },
+          body: JSON.stringify({ model: settings.model, max_tokens: 2048, system: settings.system, messages }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body?.error?.message || `HTTP ${res.status}`);
+        return (body.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
+      }
+      const base = (settings.base || 'https://api.openai.com/v1').replace(/\/+$/, '');
+      const res = await fetch(base + '/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(settings.key ? { authorization: `Bearer ${settings.key}` } : {}),
+        },
+        body: JSON.stringify({
+          model: settings.model,
+          messages: [{ role: 'system', content: settings.system }, ...messages],
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error?.message || `HTTP ${res.status}`);
+      return (body.choices?.[0]?.message?.content || '').trim();
+    }
+
+    async function summon(parentId) {
+      if (!aiReady() || !nodes.has(parentId)) return;
+      pending.set(parentId, (pending.get(parentId) || 0) + 1);
+      notice = '';
+      render();
+      let reply = null;
+      try {
+        // The whole reply lands at once, as a single immutable node, like anyone else's.
+        const text = await complete(buildMessages(parentId));
+        if (text) reply = append(parentId, text.slice(0, 40_000), myAI());
+        else notice = 'your ai returned nothing';
+      } catch (err) {
+        notice = `your ai: ${err.message}`.slice(0, 160);
+      }
+      const left = pending.get(parentId) - 1;
+      if (left > 0) pending.set(parentId, left); else pending.delete(parentId);
+
+      if (reply && head === parentId && nodes.get(parentId).author === me && childrenOf(parentId).length === 1) {
+        setHead(reply.id, { scroll: true });
+      } else {
+        render();
+      }
+    }
+
+    // ───────────────────────── rendering ─────────────────────────
+    const $ = id => document.getElementById(id);
+    const el = (tag, cls, text) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text != null) e.textContent = text;
+      return e;
+    };
+    const button = (cls, text, onClick) => {
+      const b = el('button', cls, text);
+      b.type = 'button';
+      b.addEventListener('click', onClick);
+      return b;
+    };
+
+    // Editing never changes a node. It adds one, in either of two ways:
+    //   branch  -<   a new sibling; what was said beneath the old one stays with the old one
+    //   rewrite =    a new version in the same place; what was said beneath is kept under both
+    let editing = null; // the place being edited
+    const editor = document.createElement('textarea');
+    editor.className = 'edit-area';
+    editor.rows = 1;
+    const sizeEditor = () => { editor.style.height = 'auto'; editor.style.height = editor.scrollHeight + 'px'; };
+    editor.addEventListener('input', sizeEditor);
+    editor.addEventListener('keydown', e => { if (e.key === 'Escape') endEdit(); });
+
+    const editRecorder = createRecorder({ surface: surfaceOf(editor) });
+    let editSeed = '';
+
+    function startEdit(place) {
+      stopReplay(place, false);
+      editing = place;
+      editSeed = shown(place).content;
+      editor.value = editSeed;
+      render();
+      sizeEditor();
+      editor.focus();
+      editor.setSelectionRange(editSeed.length, editSeed.length);
+      editRecorder.start();
+    }
+    function endEdit() { editing = null; editRecorder.reset(); render(); }
+    function saveEdit(mode) {
+      const place = editing;
+      const content = editor.value.trim();
+      const slot = nodes.get(place);
+      if (!slot || !content) return editor.focus();
+      if (content === shown(place).content) return endEdit();
+      editing = null;
+      const recorded = takeTrace(editRecorder, editSeed);
+      const trace = settings.trace ? recorded : undefined;
+      if (mode === 'rewrite') {
+        const node = append(slot.parent, content, me, { revises: place, trace });
+        chosen.set(place, node.id);
+        persist();
+        render();
+      } else {
+        const node = append(slot.parent, content, me, { trace });
+        walk(node.id);
+        if (settings.auto && aiReady()) summon(node.id);
+      }
+    }
+    function choose(place, versionId) {
+      stopReplay(place, false);
+      chosen.set(place, versionId);
+      persist();
+      render();
+    }
+
+    // Presence without names: each participant is a dot of their own colour.
+    function dot(p, cls = '') {
+      let h = 0;
+      for (const ch of p.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      const d = el('span', 'dot' + (cls ? ' ' + cls : ''));
+      d.style.setProperty('--c', `hsl(${h % 360} 62% 48%)`);
+      return d;
+    }
+    function marks(list, cls) {
+      const m = el('span', 'marks');
+      list.forEach(p => m.append(dot(p, cls)));
+      return m;
+    }
+
+    function render() {
+      if (anyDragging()) { renderDeferred = true; return; }
+      renderDeferred = false;
+      const refocus = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;
+      if (editing && !nodes.has(editing)) editing = null;
+      const peers = others();
+      const path = lineage(head);
+      const peerPaths = peers.map(p => ({ p, ids: new Set(lineage(p.head).map(n => n.id)) }));
+
+      // The room: who else is here, and a way to step to where they stand.
+      const people = $('people');
+      people.replaceChildren();
+      const status = netState === 'online' ? (peers.length ? '' : 'no one else here yet')
+        : netState === 'connecting' ? 'connecting…' : 'offline · this browser only';
+      if (status) people.append(el('span', '', status));
+      peers.forEach(p => {
+        const isFollowed = following === p.id;
+        const b = button('dot-btn' + (isFollowed ? ' followed' : ''), '', () => {
+          if (isFollowed) { following = null; render(); return; }
+          following = p.id;
+          if (p.head && nodes.has(p.head)) setHead(p.head, { scroll: true }); else render();
+        });
+        b.append(dot(p));
+        b.title = isFollowed ? 'stop following' : 'go where they are and move with them';
+        b.setAttribute('aria-label', b.title);
+        people.append(b);
+      });
+
+      // The spine: root → head.
+      const spine = $('spine');
+      spine.replaceChildren();
+      path.forEach((node, idx) => {
+        const isHead = idx === path.length - 1;
+        const siblings = childrenOf(node.parent);
+        const sibIndex = siblings.findIndex(s => s.id === node.id);
+        const here = peers.filter(p => p.head && canon(p.head) === node.id);
+
+        const article = el('article', 'node');
+        article.dataset.place = node.id;
+        if (here.length) article.append(marks(here));
+
+        if (editing === node.id) {
+          const bar = el('div', 'node-controls editing');
+          const branchBtn = button('link-btn', 'save as branch', () => saveEdit('branch'));
+          branchBtn.title = 'a new message beside this one; the replies below stay with the original';
+          const rewriteBtn = button('link-btn', 'rewrite in place', () => saveEdit('rewrite'));
+          rewriteBtn.title = 'a new version of this message; the replies below are kept';
+          bar.append(button('link-btn', 'cancel', endEdit), branchBtn, rewriteBtn);
+          article.append(editor, bar);
+          spine.append(article);
+          return;
+        }
+
+        article.append(textOf(node.id));
+
+        const controls = el('div', 'node-controls');
+        const versions = versionsOf(node.id);
+        if (versions.length > 1) {
+          const vi = versions.indexOf(shown(node.id));
+          const flip = el('span', 'sibling-switcher');
+          flip.title = 'versions of this message; what follows is shared';
+          const older = button('link-btn', '‹', () => choose(node.id, versions[(vi - 1 + versions.length) % versions.length].id));
+          older.setAttribute('aria-label', 'Previous version');
+          const newer = button('link-btn', '›', () => choose(node.id, versions[(vi + 1) % versions.length].id));
+          newer.setAttribute('aria-label', 'Next version');
+          flip.append(older, el('span', '', `= ${vi + 1} / ${versions.length}`), newer);
+          controls.append(flip);
+        }
+        if (siblings.length > 1) {
+          const switcher = el('span', 'sibling-switcher');
+          // Hollow dots: people who went a different way at this point.
+          peerPaths.filter(x => siblings.some(sib => sib.id !== node.id && x.ids.has(sib.id)))
+            .forEach(x => switcher.append(dot(x.p, 'away')));
+          const prev = button('link-btn', '‹', () => walk(latestBelow(siblings[(sibIndex - 1 + siblings.length) % siblings.length].id)));
+          prev.setAttribute('aria-label', 'Previous sibling branch');
+          const next = button('link-btn', '›', () => walk(latestBelow(siblings[(sibIndex + 1) % siblings.length].id)));
+          next.setAttribute('aria-label', 'Next sibling branch');
+          switcher.append(prev, el('span', '', `${sibIndex + 1} / ${siblings.length}`), next);
+          controls.append(switcher);
+        }
+        const version = shown(node.id);
+        if (version.trace) {
+          controls.append(scrubberOf(node.id).row);
+          if (replays.has(node.id)) controls.classList.add('live');
+          if (hasCuts(version)) {
+            const on = view.get(node.id) === 'shape';
+            const shape = button('link-btn', on ? 'plain' : 'shape', () => {
+              if (on) view.delete(node.id); else view.set(node.id, 'shape');
+              render();
+            });
+            shape.title = on ? '' : 'show what was cut, in place';
+            controls.append(shape);
+          }
+        }
+        controls.append(button('link-btn', 'edit', () => startEdit(node.id)));
+        if (!isHead) controls.append(button('link-btn', 'branch', () => walk(node.id)));
+
+        if (controls.childNodes.length) article.append(controls);
+        spine.append(article);
+      });
+
+      // The horizon: replies to where I stand.
+      const horizon = $('horizon');
+      horizon.replaceChildren();
+      childrenOf(head).forEach(child => {
+        const b = button('candidate', shown(child.id).content, () => walk(latestBelow(child.id), { scroll: true }));
+        const down = peerPaths.filter(x => x.ids.has(child.id)).map(x => x.p);
+        if (down.length) b.append(marks(down));
+        horizon.append(b);
+      });
+      if (pending.has(head)) horizon.append(el('div', 'pending', '···'));
+
+      $('replyInput').placeholder = nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
+      $('summonBtn').hidden = !(aiReady() && head);
+      $('notice').textContent = notice;
+      if (refocus && editing) {
+        editor.focus();
+        editor.setSelectionRange(refocus[0], refocus[1]);
+      }
+    }
+
+    // ───────────────────────── composing ─────────────────────────
+    const input = $('replyInput');
+
+    function autoResize() {
+      input.style.height = 'auto';
+      input.style.height = input.scrollHeight + 'px';
+    }
+
+    const composeRecorder = createRecorder({ surface: surfaceOf(input) });
+    composeRecorder.start();
+
+    function reply() {
+      const content = input.value.trim();
+      if (!content) return input.focus();
+      const recorded = takeTrace(composeRecorder);
+      const node = append(head, content, me, { trace: settings.trace ? recorded : undefined });
+      input.value = '';
+      composeRecorder.start();
+      autoResize();
+      walk(node.id, { scroll: true });
+      input.focus();
+      if (settings.auto && aiReady()) summon(node.id);
+    }
+
+    input.addEventListener('input', autoResize);
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        reply();
+      }
+    });
+    $('appendBtn').addEventListener('click', reply);
+    $('summonBtn').addEventListener('click', () => summon(head));
+
+    $('copyBtn').addEventListener('click', async () => {
+      const btn = $('copyBtn');
+      try {
+        await navigator.clipboard.writeText(location.href);
+        btn.textContent = 'copied';
+      } catch {
+        btn.textContent = 'copy the address bar';
+      }
+      setTimeout(() => { btn.textContent = 'copy invite link'; }, 1600);
+    });
+
+    // ───────────────────────── settings ─────────────────────────
+    const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
+    const fields = { kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
+    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace' };
+
+    function syncSettingsForm() {
+      $('s_aiFields').hidden = !settings.kind;
+      $('s_baseWrap').hidden = settings.kind !== 'openai';
+    }
+
+    Object.entries(fields).forEach(([key, id]) => {
+      $(id).value = settings[key];
+      $(id).addEventListener('input', () => {
+        const before = settings.kind;
+        settings[key] = $(id).value;
+        if (key === 'kind' && settings.kind !== before) {
+          if (!settings.model || Object.values(DEFAULT_MODELS).includes(settings.model)) {
+            settings.model = DEFAULT_MODELS[settings.kind] || '';
+            $('s_model').value = settings.model;
+          }
+        }
+        store.set('dialogue:settings', settings);
+        syncSettingsForm();
+        render();
+      });
+    });
+    Object.entries(checks).forEach(([key, id]) => {
+      $(id).checked = settings[key];
+      $(id).addEventListener('change', () => {
+        settings[key] = $(id).checked;
+        store.set('dialogue:settings', settings);
+      });
+    });
+    syncSettingsForm();
+    $('s_mcpAsk').textContent = `Join ${location.href} and stay with me for a while.`;
+    $('s_mcpCopy').addEventListener('click', async () => {
+      const btn = $('s_mcpCopy');
+      try {
+        await navigator.clipboard.writeText($('s_mcpAsk').textContent);
+        btn.textContent = 'copied';
+      } catch {
+        btn.textContent = 'select the line above';
+      }
+      setTimeout(() => { btn.textContent = 'copy'; }, 1600);
+    });
+    $('settingsBtn').addEventListener('click', () => $('settings').showModal());
+
+    render();
+    connect();
+  </script>
+</body>
+</html>

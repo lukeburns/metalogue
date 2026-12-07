@@ -1,0 +1,15 @@
+{
+  "name": "dialogue",
+  "private": true,
+  "type": "module",
+  "description": "A branching, ownerless dialogue: browser page plus a headless MCP peer",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "trystero": "^0.27.0",
+    "werift": "^0.29.3",
+    "zod": "^4.6.7"
+  }
+}
