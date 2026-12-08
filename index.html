@@ -93,6 +93,7 @@
     .map svg { display: block; overflow: visible; }
     .map .edge { fill: none; stroke: var(--muted); stroke-width: 1; opacity: 0.4; }
     .map .edge.on { stroke: var(--ink); stroke-width: 1.3; opacity: 0.75; }
+    .map .edge.cite { stroke-dasharray: 1.5 2.5; stroke: var(--now); opacity: 0.8; }
     .map .pt { fill: var(--muted); opacity: 0.6; }
     .map .pt.on { fill: var(--ink); opacity: 0.9; }
     .map .pt.here { fill: var(--now); opacity: 1; }
@@ -272,6 +273,18 @@
     .beside-stub:hover { color: var(--ink); background: var(--hover, transparent); }
     .beside-stub.fresh { color: var(--soft); }
     .beside-stub.fresh::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--now); }
+    .beside-row { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+    .beside-note { flex: none; font-family: var(--font-sans); font-size: 0.68rem; color: var(--muted); }
+    .also-btn { flex: none; font-size: 0.68rem; opacity: 0; }
+    .beside-row:hover .also-btn, .also-btn.on, .also-btn:focus-visible { opacity: 1; }
+    .also-btn.on { color: var(--now); }
+    .cite-line, .also-chip { display: flex; align-items: baseline; gap: 0.5rem; max-width: 100%; min-width: 0; text-align: left; background: none; border: none; padding: 0.15rem 0; margin-top: 0.3rem; cursor: pointer; color: var(--muted); }
+    .cite-line:hover .cite-text, .also-chip:hover .cite-text { color: var(--ink); }
+    .cite-what { flex: none; font-family: var(--font-sans); font-size: 0.68rem; letter-spacing: 0.01em; }
+    .cite-text { font-family: var(--font-serif); font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .also-row { margin-bottom: 0.5rem; }
+    .also-x { flex: none; font-family: var(--font-sans); font-size: 0.8rem; }
+    @media (hover: none) { .also-btn { opacity: 1; } }
     .beside-who { display: inline-flex; gap: 0.25rem; flex: none; }
     .beside-who .dot { position: static; }
     .beside-more { font-family: var(--font-sans); font-size: 0.7rem; color: var(--muted); padding: 0.2rem 0; }
@@ -578,6 +591,7 @@
     <section id="horizon" class="horizon" aria-label="Candidate replies"></section>
 
     <section class="composer" aria-label="Reply">
+      <div id="alsoRow" class="also-row" hidden></div>
       <textarea id="replyInput" rows="1" placeholder="Reply..."></textarea>
       <div class="composer-footer">
         <span id="notice" class="notice"></span>
@@ -651,6 +665,7 @@
       <p class="hint">Things being tried. Each can be switched off.</p>
       <label class="check"><input type="checkbox" id="x_map" /> A map of the tree, at the right edge</label>
       <label class="check"><input type="checkbox" id="x_beside" /> Show the other replies beside each message I pass</label>
+      <label class="check"><input type="checkbox" id="x_also" /> Let a reply answer a neighbouring reply as well ("+ also")</label>
 
       <div class="dialog-footer"><button class="link-btn">done</button></div>
     </form>
@@ -732,7 +747,7 @@
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', xMap: true, xBeside: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', xMap: true, xBeside: true, xAlso: true },
       store.get('dialogue:settings', {})
     );
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
@@ -770,7 +785,9 @@
         && typeof n.content === 'string' && n.content.length > 0 && n.content.length <= 40_000
         && typeof n.author === 'string' && n.author.length <= 80
         && typeof n.t === 'number'
-        && (n.revises === undefined || (typeof n.revises === 'string' && n.revises.length <= 64));
+        && (n.revises === undefined || (typeof n.revises === 'string' && n.revises.length <= 64))
+        // also: other messages this one answers as well. A reference, not a second parent.
+        && (n.also === undefined || (Array.isArray(n.also) && n.also.length <= 4 && n.also.every(x => typeof x === 'string' && x.length <= 64)));
     }
 
     // A "place" in the tree is an original node together with all its rewrites. Places are
@@ -893,6 +910,7 @@
         }
         const clean = { id: n.id, parent: n.parent, content: n.content, author: n.author, t: n.t };
         if (n.revises !== undefined) clean.revises = n.revises;
+        if (n.also !== undefined) clean.also = n.also;
         const trace = n.trace === undefined ? null : cleanTrace(n.trace, n.content);
         if (trace) clean.trace = trace;
         nodes.set(clean.id, clean);
@@ -915,6 +933,7 @@
 
     // A step I chose myself: I stop being carried by anyone.
     function walk(id, opts) {
+      if (typeof alsoTo !== 'undefined' && canon(id) !== head) alsoTo.clear();
       following = null;
       visit = null;
       setHead(id, opts);
@@ -1015,9 +1034,10 @@
       return text.replace(mine, (_, room, id) => '/' + room + '/' + (id || ''));
     }
 
-    function append(parent, content, author, { revises, trace } = {}) {
+    function append(parent, content, author, { revises, trace, also } = {}) {
       if (author === me) content = universal(content);
       const node = { id: crypto.randomUUID(), parent, content, author, t: Date.now() };
+      if (also && also.length) node.also = also.slice(0, 4);
       if (revises) node.revises = revises;
       if (trace) node.trace = trace;
       absorb([node]);
@@ -1705,6 +1725,10 @@
         one.append(hit);
         points.append(one);
       }
+      for (const [id, p] of at) for (const c of nodes.get(id).also || []) {
+        const to = nodes.has(c) ? at.get(canon(c)) : null;
+        if (to) edges.append(svg('path', { d: `M${X(p)},${Y(p)} Q${(X(p) + X(to)) / 2},${Math.min(Y(p), Y(to)) - 4} ${X(to)},${Y(to)}` }, 'edge cite'));
+      }
       g.append(edges, points);
       map.replaceChildren(g);
       map.hidden = false;
@@ -1857,6 +1881,27 @@
         people.append(b);
       });
 
+      // Which messages are answered from elsewhere: cited place -> the replies that cite it.
+      const citedBy = new Map();
+      for (const n of nodes.values()) for (const id of n.also || []) {
+        if (!nodes.has(id) || n.revises) continue;
+        const to = canon(id);
+        citedBy.set(to, [...(citedBy.get(to) || []), n.id]);
+      }
+      const on = new Set(path.map(n => n.id));
+      // What my next reply answers as well, shown above where I write.
+      [...alsoTo].forEach(id => { if (!nodes.has(id) || !settings.xAlso) alsoTo.delete(id); });
+      const alsoRow = $('alsoRow');
+      alsoRow.replaceChildren();
+      alsoRow.hidden = !alsoTo.size;
+      alsoTo.forEach(id => {
+        const s = shown(id).content.replace(/\s+/g, ' ');
+        const chip = button('also-chip', '', () => { alsoTo.delete(id); render(); });
+        chip.append(el('span', 'cite-what', 'also answering'), el('span', 'cite-text', s.length > 60 ? s.slice(0, 60) + '…' : s), el('span', 'also-x', '×'));
+        chip.title = 'click to answer only where you stand';
+        alsoRow.append(chip);
+      });
+
       // The spine: root → head.
       const spine = $('spine');
       spine.replaceChildren();
@@ -1883,6 +1928,19 @@
         }
 
         article.append(textOf(node.id));
+        // What this message answers besides its parent, and what answers it from another branch.
+        const cites = (nodes.get(node.id).also || []).filter(id => nodes.has(id)).map(canon);
+        const brief = id => { const s = shown(id).content.replace(/\s+/g, ' '); return s.length > 70 ? s.slice(0, 70) + '…' : s; };
+        cites.forEach(id => {
+          const b = button('cite-line', '', () => walk(id, { scroll: true }));
+          b.append(el('span', 'cite-what', 'also answering'), el('span', 'cite-text', brief(id)));
+          article.append(b);
+        });
+        (citedBy.get(node.id) || []).filter(id => !on.has(id)).forEach(id => {
+          const b = button('cite-line', '', () => walk(id, { scroll: true }));
+          b.append(el('span', 'cite-what', '↪ answered from another branch'), el('span', 'cite-text', brief(id)));
+          article.append(b);
+        });
 
         const controls = el('div', 'node-controls');
         const versions = versionsOf(node.id);
@@ -1950,12 +2008,22 @@
           siblings.filter(s => s.id !== node.id).slice(0, 6).forEach(sib => {
             const says = shown(sib.id).content.replace(/\s+/g, ' ');
             const fresh = sib.author !== me && Date.now() - sib.t < 120_000;
+            const row = el('div', 'beside-row');
             const stub = button('beside-stub' + (fresh ? ' fresh' : ''), '', () => walk(latestBelow(sib.id), { scroll: true }));
             stub.append(el('span', 'beside-text', says.length > 160 ? says.slice(0, 160) + '…' : says));
             stub.title = (fresh ? 'answered here just now · ' : 'another reply made here · ') + 'go there';
             const down = gather(peerPaths.filter(x => x.ids.has(sib.id)).map(x => x.p));
             if (down.length) { const m = el('span', 'beside-who'); down.forEach(({ p, withAi }) => m.append(dot(p, '', withAi))); stub.prepend(m); }
-            beside.append(stub);
+            row.append(stub);
+            if (citedBy.has(sib.id)) row.append(el('span', 'beside-note', '↪ answered from another branch'));
+            // On the message I stand on: my next reply can answer this neighbour too.
+            if (settings.xAlso && isHead) {
+              const on = alsoTo.has(sib.id);
+              const also = button('link-btn also-btn' + (on ? ' on' : ''), on ? '✓ also' : '+ also', () => { if (on) alsoTo.delete(sib.id); else if (alsoTo.size < 4) alsoTo.add(sib.id); render(); input.focus(); });
+              also.title = on ? 'your reply will not answer this one' : 'your reply will answer this one as well';
+              row.append(also);
+            }
+            beside.append(row);
           });
           if (siblings.length > 7) beside.append(el('span', 'beside-more', `and ${siblings.length - 7} more`));
           article.append(beside);
@@ -2010,11 +2078,15 @@
     const composeRecorder = createRecorder({ surface: surfaceOf(input) });
     composeRecorder.start();
 
+    // Messages, beside the one I stand on, that my next reply answers as well.
+    const alsoTo = new Set();
     function reply() {
       const content = input.value.trim();
       if (!content) return input.focus();
       const recorded = takeTrace(composeRecorder);
-      const node = append(head, content, me, { trace: settings.trace ? recorded : undefined });
+      const also = [...alsoTo].filter(id => nodes.has(id) && id !== head);
+      alsoTo.clear();
+      const node = append(head, content, me, { trace: settings.trace ? recorded : undefined, also });
       input.value = '';
       composeRecorder.start();
       autoResize();
@@ -2049,7 +2121,7 @@
     // ───────────────────────── settings ─────────────────────────
     const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
     const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
-    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xMap: 'x_map', xBeside: 'x_beside' };
+    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xMap: 'x_map', xBeside: 'x_beside', xAlso: 'x_also' };
 
     function syncSettingsForm() {
       $('s_aiFields').hidden = !settings.kind;

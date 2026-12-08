@@ -28,7 +28,8 @@ function valid(n) {
     && typeof n.content === 'string' && n.content.length > 0 && n.content.length <= 40_000
     && typeof n.author === 'string' && n.author.length <= 80
     && typeof n.t === 'number'
-    && (n.revises === undefined || (typeof n.revises === 'string' && n.revises.length <= 64));
+    && (n.revises === undefined || (typeof n.revises === 'string' && n.revises.length <= 64))
+    && (n.also === undefined || (Array.isArray(n.also) && n.also.length <= 4 && n.also.every(x => typeof x === 'string' && x.length <= 64)));
 }
 
 // A node with `revises` is a rewrite: another version of that node, in the same place,
@@ -94,6 +95,7 @@ function absorb(s, list) {
     }
     const clean = { id: n.id, parent: n.parent, content: n.content, author: n.author, t: n.t };
     if (n.revises !== undefined) clean.revises = n.revises;
+    if (n.also !== undefined) clean.also = n.also;
     // How a node was written. The peer doesn't read traces, but holds them so it can pass the tree on whole.
     if (Array.isArray(n.trace) && n.trace.length <= 20_000) clean.trace = n.trace;
     s.nodes.set(clean.id, clean);
@@ -155,7 +157,9 @@ const who = (s, n) => (n.author === s.me + AI_SUFFIX ? 'you' : label(s, n.author
 // One place as a line: its original voice, and how it currently reads.
 const line = (s, n) => {
   const count = versionsOf(s, n.id).length;
-  return `[${short(n.id)}] ${who(s, n)}: ${current(s, n.id).content}` + (count > 1 ? `   (rewritten; version ${count} of ${count})` : '');
+  const also = (n.also || []).filter(id => s.nodes.has(id)).map(id => `[${short(canon(s, id))}]`);
+  return `[${short(n.id)}] ${who(s, n)}: ${current(s, n.id).content}` + (count > 1 ? `   (rewritten; version ${count} of ${count})` : '')
+    + (also.length ? `   (also answering ${also.join(', ')}, on another branch)` : '');
 };
 
 function resolve(s, ref) {
@@ -730,12 +734,15 @@ server.registerTool('say', {
   inputSchema: {
     text: z.string().min(1).max(40_000),
     under: z.string().describe('Id (or prefix) of the node this replies to'),
+    also: z.array(z.string()).max(4).optional().describe('Ids of other messages, on neighbouring branches, that this reply answers as well. The reply still sits under `under`; these are shown as references, so people reading there can find it. Use when two people asked much the same thing in different places.'),
   },
-}, async ({ text: content, under }) => {
+}, async ({ text: content, under, also }) => {
   try {
     const s = need();
     const parent = resolve(s, under);
     const node = { id: crypto.randomUUID(), parent, content: content.trim(), author: s.me + AI_SUFFIX, t: Date.now() };
+    const cited = (also || []).map(ref => resolve(s, ref)).filter(id => id !== parent);
+    if (cited.length) node.also = cited;
     absorb(s, [node]);
     await s.send([node]);
     setHead(s, node.id);
