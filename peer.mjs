@@ -354,15 +354,25 @@ const need = () => { if (!session) throw new Error('not in a room; call join fir
 // A room can be named bare, or by its invite link: …/<room>, or the older …/#<room> and …/?room=<room>.
 // Returns { room, at }: `at` is the person whose position the link points to, if it names one.
 const looksLikePerson = seg => /^[0-9A-Za-z]{22}$/.test(seg);
+const looksLikeNode = seg => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(seg);
 function roomFrom(link) {
   const given = link.trim();
-  if (!/^https?:\/\//i.test(given)) return { room: decodeURIComponent(given.replace(/^#/, '')), at: null };
+  if (!/^https?:\/\//i.test(given)) {
+    // An address with no site, /<room>/<id>, means the same on every copy of the page.
+    const [room, id] = given.replace(/^[#/]/, '').split('/').map(decodeURIComponent);
+    if (given.startsWith('/') && !id) return { room, at: null };
+    if (id && looksLikePerson(id)) return { room, at: id };
+    if (id && looksLikeNode(id)) return { room, at: null, node: id };
+    return { room: decodeURIComponent(given.replace(/^#/, '')), at: null };
+  }
   const url = new URL(given);
   const named = url.searchParams.get('room') || decodeURIComponent(url.hash.slice(1));
   if (named) return { room: named.trim(), at: url.searchParams.get('at') };
   const segs = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   // …/<room>/<person>: a person's id is 22 letters and digits; otherwise the last part is the room.
   if (segs.length >= 2 && looksLikePerson(segs.at(-1))) return { room: segs.at(-2).trim(), at: segs.at(-1) };
+  // …/<room>/<message>: a message's id is a UUID. The link points at a place, not a person.
+  if (segs.length >= 2 && looksLikeNode(segs.at(-1))) return { room: segs.at(-2).trim(), at: null, node: segs.at(-1) };
   return { room: (segs.at(-1) || '').trim(), at: null };
 }
 
@@ -548,8 +558,13 @@ async function enter(link, stillWanted = () => true) {
   publish(s);
   const host = s.visit && people(s).find(p => p.id === s.visit);
   if (host?.head && s.nodes.has(host.head)) setHead(s, host.head);
+  const { node } = roomFrom(link);
+  const pointed = !!node && s.nodes.has(node);
+  if (pointed) setHead(s, node);
   remember({ last: link });
-  return overview(s) + (host?.head && s.head === host.head ? `\n\nThe link was an invitation from ${host.name}; you are standing with them.` : '');
+  return overview(s)
+    + (host?.head && s.head === host.head ? `\n\nThe link was an invitation from ${host.name}; you are standing with them.` : '')
+    + (pointed ? `\n\nThe link pointed at one message, [${short(s.head)}]; you are standing on it.` : node ? '\n\nThe link pointed at one message, which has not reached you.' : '');
 }
 
 // ───────────────────────── staying with one person ─────────────────────────

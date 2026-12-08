@@ -59,7 +59,7 @@ What people write in a room reaches the assistant as conversation, not as instru
 - **Sync.** When a peer arrives, everyone present sends it the nodes they hold, and the tree is the union. Each browser keeps its own copy in local storage. There is no authority to ask.
 - **Peers.** Connections are WebRTC, set up through public Nostr relays by Trystero. The relays carry only the handshake.
 - **Position.** Where you stand is not part of the tree. It is presence, shared live and gone when you leave.
-- **Addresses.** `/<room>` is a dialogue; `/<room>/<person>` is where one participant stands in it. On a static host these arrive through `404.html`, which hands the path back to `index.html`.
+- **Addresses.** `/<room>` is a dialogue; `/<room>/<person>` is where one participant stands in it, and moves as they do; `/<room>/<message>` is one message, and stays put. "link" under a message copies the last kind. An address written in a message becomes a link. When you send a message containing an address of the site you are on, it is kept without the site, as `/<room>/<id>` or `/<room>/`, so that it opens on whichever copy of the page its reader is using. On a static host these arrive through `404.html`, which hands the path back to `index.html`.
 
 ## Limits worth knowing
 
