@@ -273,6 +273,17 @@
     .beside-stub:hover { color: var(--ink); background: var(--hover, transparent); }
     .beside-stub.fresh { color: var(--soft); }
     .beside-stub.fresh::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--now); }
+    /* side by side */
+    body.split-view main { max-width: min(1240px, calc(100vw - 3rem)); }
+    body.split-view .spine > .node, body.split-view .horizon, body.split-view .horizon-rule, body.split-view .composer { width: min(600px, 100%); align-self: center; }
+    body.split-view .composer { margin-left: 0; margin-right: 0; }
+    .split { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 2.6rem; align-items: start; }
+    .split-col { display: flex; flex-direction: column; gap: 1.75rem; min-width: 0; padding-left: 1rem; }
+    .split-col + .split-col { border-left: 1px solid var(--hairline); padding-left: 2.6rem; margin-left: -1.3rem; }
+    .node.other { cursor: pointer; opacity: 0.72; }
+    .node.other:hover { opacity: 1; }
+    .node.other .node-text { font-size: 1.02rem; line-height: 1.65; }
+    .split-btn { align-self: flex-start; font-size: 0.68rem; margin-top: 0.2rem; }
     .beside-row { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
     .beside-note { flex: none; font-family: var(--font-sans); font-size: 0.68rem; color: var(--muted); }
     .also-btn { flex: none; font-size: 0.68rem; opacity: 0; }
@@ -665,6 +676,7 @@
       <p class="hint">Things being tried. Each can be switched off.</p>
       <label class="check"><input type="checkbox" id="x_map" /> A map of the tree, at the right edge</label>
       <label class="check"><input type="checkbox" id="x_beside" /> Show the other replies beside each message I pass</label>
+      <label class="check"><input type="checkbox" id="x_split" /> Read a fork side by side ("side by side", under the other replies)</label>
       <label class="check"><input type="checkbox" id="x_also" /> Let a reply answer a neighbouring reply as well ("+ also")</label>
 
       <div class="dialog-footer"><button class="link-btn">done</button></div>
@@ -747,7 +759,7 @@
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', xMap: true, xBeside: true, xAlso: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', xMap: true, xBeside: true, xAlso: true, xSplit: true },
       store.get('dialogue:settings', {})
     );
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
@@ -932,6 +944,10 @@
     }
 
     // A step I chose myself: I stop being carried by anyone.
+    // The element a message is drawn in, wherever in the spine it sits.
+    const articleOf = place => [...$('spine').querySelectorAll('article.node')].find(a => a.dataset.place === place) || null;
+    // Reading a fork side by side: the replies made at one point, each line in a column of its own.
+    let split = null; // { at } : the message whose replies are set beside one another (null: the openings)
     function walk(id, opts) {
       if (typeof alsoTo !== 'undefined' && canon(id) !== head) alsoTo.clear();
       following = null;
@@ -943,7 +959,7 @@
     // was on screen, the way I had been reading is marked among its replies, and the composer is ready.
     let cameFrom = null; // { at, child } : I stand at `at`, having been reading on through `child`
     function stepBack(id, child) {
-      const place = a => [...$('spine').children].find(x => x.dataset.place === a);
+      const place = a => articleOf(a);
       const before = place(id)?.getBoundingClientRect().top;
       cameFrom = { at: id, child };
       walk(id);
@@ -1112,7 +1128,7 @@
 
     // Put the current reading of a place on the page without redrawing everything.
     function mount(place) {
-      const article = [...$('spine').children].find(a => a.dataset.place === place);
+      const article = articleOf(place);
       const old = article?.querySelector('.node-text');
       if (old) old.replaceWith(textOf(place));
       article?.querySelector('.node-controls')?.classList.toggle('live', replays.has(place));
@@ -1740,14 +1756,14 @@
     // before them, however their window is shaped, and is not shown to those who do not.
     let sendCursor = null;
     const cursors = new Map(); // userId -> { el, place, fx, fy, t }
-    const anchorEl = place => place ? [...$('spine').children].find(a => a.dataset.place === place) : document.querySelector('main');
+    const anchorEl = place => place ? articleOf(place) : document.querySelector('main');
     let cursorSent = 0, cursorOut = false;
     function tellCursor(e) {
       if (!sendCursor || !settings.live || !presence || !others().length) return;
       const now = performance.now();
       if (now - cursorSent < 55) return;
       cursorSent = now;
-      const arts = [...$('spine').children];
+      const arts = [...$('spine').querySelectorAll('article.node')];
       let best = null, gap = Infinity;
       for (const a of arts) {
         const r = a.getBoundingClientRect();
@@ -2005,7 +2021,8 @@
         // is seen from the road. One that came in a moment ago from someone else is marked.
         if (settings.xBeside && siblings.length > 1) {
           const beside = el('div', 'beside');
-          siblings.filter(s => s.id !== node.id).slice(0, 6).forEach(sib => {
+          const inColumns = !!split && split.at === (node.parent ? canon(node.parent) : null); // already set out beside me
+          siblings.filter(s => s.id !== node.id && !inColumns).slice(0, 6).forEach(sib => {
             const says = shown(sib.id).content.replace(/\s+/g, ' ');
             const fresh = sib.author !== me && Date.now() - sib.t < 120_000;
             const row = el('div', 'beside-row');
@@ -2025,11 +2042,53 @@
             }
             beside.append(row);
           });
-          if (siblings.length > 7) beside.append(el('span', 'beside-more', `and ${siblings.length - 7} more`));
+          if (siblings.length > 7 && !inColumns) beside.append(el('span', 'beside-more', `and ${siblings.length - 7} more`));
+          if (settings.xSplit && innerWidth >= 900) {
+            const open = split && split.at === (node.parent ? canon(node.parent) : null);
+            const b = button('link-btn split-btn', open ? 'close side by side' : 'side by side', () => { split = open ? null : { at: node.parent ? canon(node.parent) : null }; render(); });
+            b.title = open ? '' : 'read these replies, and what followed each, in columns';
+            beside.append(b);
+          }
           article.append(beside);
         }
         spine.append(article);
       });
+
+      // Side by side: from the fork on, my line and its neighbours stand in columns.
+      const k = split && settings.xSplit ? path.findIndex(n => (n.parent ? canon(n.parent) : null) === split.at) : -1;
+      if (split && k < 0) split = null;
+      document.body.classList.toggle('split-view', k >= 0);
+      if (k >= 0) {
+        const sibs = childrenOf(split.at);
+        const mineAt = sibs.findIndex(s => s.id === path[k].id);
+        // my line, and the nearest neighbours either side, three columns at most
+        const shownSibs = sibs.filter((s, i) => i === mineAt || Math.abs(i - mineAt) <= (mineAt === 0 || mineAt === sibs.length - 1 ? 2 : 1)).slice(0, 3);
+        const grid = el('div', 'split');
+        grid.style.setProperty('--cols', shownSibs.length);
+        const mineCol = el('div', 'split-col mine');
+        [...spine.children].slice(k).forEach(a => mineCol.append(a));
+        shownSibs.forEach(sib => {
+          if (sib.id === path[k].id) { grid.append(mineCol); return; }
+          const col = el('div', 'split-col');
+          const line = lineage(latestBelow(sib.id));
+          line.slice(line.findIndex(n => n.id === sib.id)).forEach(n => {
+            const a = el('article', 'node other');
+            a.dataset.place = n.id;
+            const here = peers.filter(p => p.head && canon(p.head) === n.id);
+            if (here.length) a.append(marks(here, ''));
+            const text = el('div', 'node-text');
+            text.append(linked(shown(n.id).content));
+            a.append(text);
+            a.title = 'click to stand here';
+            a.addEventListener('click', e => { if (!e.target.closest('a')) { const keep = split; walk(n.id); split = keep; render(); } });
+            col.append(a);
+          });
+          const more = childrenOf(line[line.length - 1].id).length;
+          if (more) col.append(el('span', 'beside-more', `${more} repl${more === 1 ? 'y' : 'ies'} below`));
+          grid.append(col);
+        });
+        spine.append(grid);
+      }
 
       // The horizon: replies to where I stand.
       const horizon = $('horizon');
@@ -2121,7 +2180,7 @@
     // ───────────────────────── settings ─────────────────────────
     const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
     const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
-    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xMap: 'x_map', xBeside: 'x_beside', xAlso: 'x_also' };
+    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xMap: 'x_map', xBeside: 'x_beside', xAlso: 'x_also', xSplit: 'x_split' };
 
     function syncSettingsForm() {
       $('s_aiFields').hidden = !settings.kind;
@@ -2212,6 +2271,7 @@
       draftTimer = 0;
       pending.clear();
       following = null;
+      split = null;
       cameFrom = null;
       notice = '';
       const old = room;
