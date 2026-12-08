@@ -264,6 +264,18 @@
 
     @media (hover: none) { .node-controls { opacity: 0.85; } }
 
+    .beside { display: flex; flex-direction: column; gap: 0.1rem; margin: 0.5rem 0 0 1.1rem; padding-left: 0.8rem; border-left: 1px solid var(--hairline); }
+    .beside-stub { display: flex; align-items: center; gap: 0.5rem; text-align: left; background: none; border: none; padding: 0.18rem 0.3rem; margin-left: -0.3rem; border-radius: 4px;
+      font-family: var(--font-serif); font-size: 0.86rem; line-height: 1.45; color: var(--muted); cursor: pointer;
+      max-width: 100%; min-width: 0; }
+    .beside-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .beside-stub:hover { color: var(--ink); background: var(--hover, transparent); }
+    .beside-stub.fresh { color: var(--soft); }
+    .beside-stub.fresh::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--now); }
+    .beside-who { display: inline-flex; gap: 0.25rem; flex: none; }
+    .beside-who .dot { position: static; }
+    .beside-more { font-family: var(--font-sans); font-size: 0.7rem; color: var(--muted); padding: 0.2rem 0; }
+
     .sibling-switcher {
       display: inline-flex;
       align-items: center;
@@ -635,6 +647,11 @@
         <label class="check"><input type="checkbox" id="s_lend" /> Answer anyone who replies along the branch I'm on</label>
       </div>
 
+      <h2>Experiments</h2>
+      <p class="hint">Things being tried. Each can be switched off.</p>
+      <label class="check"><input type="checkbox" id="x_map" /> A map of the tree, at the right edge</label>
+      <label class="check"><input type="checkbox" id="x_beside" /> Show the other replies beside each message I pass</label>
+
       <div class="dialog-footer"><button class="link-btn">done</button></div>
     </form>
   </dialog>
@@ -715,7 +732,7 @@
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '' },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', xMap: true, xBeside: true },
       store.get('dialogue:settings', {})
     );
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
@@ -1626,7 +1643,7 @@
     };
     function drawMap(peers, path) {
       const map = $('map');
-      if (nodes.size < 2) { map.hidden = true; map.replaceChildren(); return; }
+      if (nodes.size < 2 || !settings.xMap) { map.hidden = true; map.replaceChildren(); return; }
       // lay out: depth downwards; a leaf takes the next free column, a parent stands over its first reply
       const at = new Map(); // place -> { x, y }
       let cols = 0, deep = 0;
@@ -1926,6 +1943,23 @@
         }
 
         if (controls.childNodes.length) article.append(controls);
+        // The other replies made at this point, each as a line of its opening words, so a fork
+        // is seen from the road. One that came in a moment ago from someone else is marked.
+        if (settings.xBeside && siblings.length > 1) {
+          const beside = el('div', 'beside');
+          siblings.filter(s => s.id !== node.id).slice(0, 6).forEach(sib => {
+            const says = shown(sib.id).content.replace(/\s+/g, ' ');
+            const fresh = sib.author !== me && Date.now() - sib.t < 120_000;
+            const stub = button('beside-stub' + (fresh ? ' fresh' : ''), '', () => walk(latestBelow(sib.id), { scroll: true }));
+            stub.append(el('span', 'beside-text', says.length > 160 ? says.slice(0, 160) + '…' : says));
+            stub.title = (fresh ? 'answered here just now · ' : 'another reply made here · ') + 'go there';
+            const down = gather(peerPaths.filter(x => x.ids.has(sib.id)).map(x => x.p));
+            if (down.length) { const m = el('span', 'beside-who'); down.forEach(({ p, withAi }) => m.append(dot(p, '', withAi))); stub.prepend(m); }
+            beside.append(stub);
+          });
+          if (siblings.length > 7) beside.append(el('span', 'beside-more', `and ${siblings.length - 7} more`));
+          article.append(beside);
+        }
         spine.append(article);
       });
 
@@ -2015,7 +2049,7 @@
     // ───────────────────────── settings ─────────────────────────
     const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
     const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
-    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow' };
+    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xMap: 'x_map', xBeside: 'x_beside' };
 
     function syncSettingsForm() {
       $('s_aiFields').hidden = !settings.kind;
