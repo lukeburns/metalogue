@@ -11,7 +11,7 @@
       if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
     } catch (e) {}
   </script>
-  <title>Dialogue</title>
+  <title>metalogue</title>
   <style>
     :root {
       --bg: #faf9f6;
@@ -328,8 +328,8 @@
     .room { padding-left: 2.9rem; }
     .side {
       position: fixed; top: 0; bottom: 0; left: 0; z-index: 7;
-      width: 264px; padding: 3rem 0.6rem 1.5rem;
-      overflow-y: auto;
+      width: 264px; padding: 3rem 0.6rem 0.7rem;
+      display: flex; flex-direction: column;
       background: var(--field);
       border-right: 1px solid var(--hairline);
       font-family: var(--font-sans);
@@ -339,7 +339,13 @@
     }
     body.side-open .side { transform: none; visibility: visible; }
     .side a { display: block; text-decoration: none; border-radius: 6px; }
-    .side-new { padding: 0.5rem 0.6rem; margin-bottom: 0.9rem; font-size: 0.78rem; color: var(--muted); }
+    .side-name { position: absolute; top: 0.55rem; left: 2.9rem; height: 24px; display: flex; align-items: center;
+      font-family: var(--font-serif); font-size: 0.95rem; color: var(--ink); letter-spacing: 0.01em; user-select: none; }
+    .side-new { display: flex !important; align-items: center; gap: 0.55rem; padding: 0.5rem 0.6rem; margin-bottom: 0.9rem; font-size: 0.78rem; color: var(--muted); }
+    .plus { position: relative; width: 11px; height: 11px; flex-shrink: 0; }
+    .plus::before, .plus::after { content: ""; position: absolute; background: currentColor; border-radius: 1px; }
+    .plus::before { left: 0; right: 0; top: 4.75px; height: 1.5px; }
+    .plus::after { top: 0; bottom: 0; left: 4.75px; width: 1.5px; }
     .side-new:hover { color: var(--ink); background-color: var(--hover-bg); }
     .side-item {
       padding: 0.5rem 0.6rem; font-size: 0.8rem; line-height: 1.4; color: var(--soft);
@@ -347,6 +353,13 @@
     .side-item > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     .side-item:hover { background-color: var(--hover-bg); color: var(--ink); }
     .side-item.current { background-color: var(--hover-bg); color: var(--ink); }
+    #sideList { flex: 1; overflow-y: auto; min-height: 0; }
+    .side-settings {
+      flex-shrink: 0; margin-top: 0.6rem; padding: 0.5rem 0.6rem;
+      background: none; border: none; border-radius: 6px; cursor: pointer; text-align: left;
+      font-family: var(--font-sans); font-size: 0.78rem; color: var(--muted);
+    }
+    .side-settings:hover { color: var(--ink); background-color: var(--hover-bg); }
     .side-none { padding: 0.5rem 0.6rem; font-size: 0.78rem; color: var(--muted); }
     @media (min-width: 900px) {
       body { transition: padding-left 0.2s ease; }
@@ -387,6 +400,17 @@
       background: var(--bg);
     }
 
+    /* a dialogue not yet begun: only the box, in the middle of the page */
+    body.fresh main { justify-content: center; padding-top: 0; padding-bottom: 14vh; }
+    body.fresh #spine, body.fresh .horizon-rule, body.fresh #horizon { display: none; }
+    body.fresh .composer {
+      position: static; margin: 0;
+      padding: 1rem 1.2rem 0.8rem;
+      background: var(--field);
+      border: 1px solid var(--hairline);
+      border-radius: 14px;
+    }
+
     .composer textarea {
       width: 100%;
       border: none;
@@ -413,6 +437,10 @@
       color: var(--muted);
     }
     .composer-footer .notice { margin-right: auto; }
+    /* Enter sends; the button stays in the page for assistive tech but is not shown */
+    #appendBtn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    body.fresh .composer { padding-bottom: 1rem; }
+    body.fresh .composer-footer { display: none; }
 
     /* ==================== SETTINGS ==================== */
     dialog {
@@ -478,14 +506,15 @@
 <body>
   <button type="button" id="sideBtn" class="side-btn" title="dialogues" aria-label="dialogues" aria-controls="side"><span></span></button>
   <aside id="side" class="side" aria-label="Dialogues in this browser">
-    <a id="sideNew" class="side-new" href="#">New dialogue</a>
+    <div class="side-name">metalogue</div>
+    <a id="sideNew" class="side-new" href="#"><span class="plus" aria-hidden="true"></span>New</a>
     <nav id="sideList"></nav>
+    <button type="button" id="settingsBtn" class="side-settings">Settings</button>
   </aside>
   <header class="room">
     <div id="people" class="room-people"></div>
     <div class="room-actions">
       <button type="button" id="copyBtn" class="link-btn">copy invite link</button>
-      <button type="button" id="settingsBtn" class="link-btn">settings</button>
     </div>
   </header>
 
@@ -523,6 +552,23 @@
       <label class="check"><input type="checkbox" id="s_trace" /> Share how I write</label>
       <p class="hint">Each message you send carries its trace: every keystroke with its timing, including what you deleted. Others can replay it and see what was cut. Turn this off to send only the final text. Messages already sent keep theirs.</p>
 
+      <h2>Bring an assistant</h2>
+      <label class="check"><input type="checkbox" id="s_follow" /> Bring it along to every dialogue I open</label>
+      <p class="hint" id="s_followHint" hidden>Give your assistant the line below once. After that it comes into whichever dialogue you have open, and finds you again when it restarts. It learns the address of every dialogue you open in this browser while this is on.</p>
+      <p class="hint" id="s_mcpHere" hidden>Your assistant is here in this dialogue.</p>
+      <div id="s_mcpHow">
+        <p class="hint">An assistant that speaks MCP, such as Claude Code, can join this room as a participant. It runs on the assistant's own account, so no API key is needed here.</p>
+        <ol>
+          <li>In this project's folder, with Node 22 or newer:
+            <code>npm install</code></li>
+          <li>Register the peer with your assistant. For Claude Code:
+            <code>claude mcp add metalogue -- node /path/to/metalogue/peer.mjs</code></li>
+          <li>Ask it to join, giving it a role if you like:
+            <code id="s_mcpAsk"></code>
+            <button type="button" id="s_mcpCopy" class="link-btn">copy</button></li>
+        </ol>
+      </div>
+
       <h2>Your AI</h2>
       <p class="hint">Bring your own key. It is stored only in this browser and sent only to the provider below, never to other participants.</p>
       <label>Provider
@@ -548,19 +594,6 @@
         <label class="check"><input type="checkbox" id="s_auto" /> Answer my own messages</label>
         <label class="check"><input type="checkbox" id="s_lend" /> Answer anyone who replies along the branch I'm on</label>
       </div>
-      <h2>Bring an assistant</h2>
-      <p class="hint">An assistant that speaks MCP, such as Claude Code, can join this room as a participant. It runs on the assistant's own account, so no API key is needed here.</p>
-      <ol>
-        <li>In this project's folder, with Node 22 or newer:
-          <code>npm install</code></li>
-        <li>Register the peer with your assistant. For Claude Code:
-          <code>claude mcp add dialogue -- node /path/to/dialogue/peer.mjs</code></li>
-        <li>Ask it to join, giving it a role if you like:
-          <code id="s_mcpAsk"></code>
-          <button type="button" id="s_mcpCopy" class="link-btn">copy</button></li>
-      </ol>
-      <label class="check"><input type="checkbox" id="s_follow" /> Bring it along to every dialogue I open</label>
-      <p class="hint" id="s_followHint" hidden>Give your assistant the line above once. After that it comes into whichever dialogue you have open, and finds you again when it restarts. It learns the address of every dialogue you open in this browser while this is on.</p>
 
       <div class="dialog-footer"><button class="link-btn">done</button></div>
     </form>
@@ -582,7 +615,7 @@
     // place, sharing everything that was said beneath it. Nothing is ever replaced or removed.
     // `author` is an opaque id; the tree itself never asks who or what wrote a node.
 
-    const APP_ID = 'dialogue-tree.local/v0';
+    const APP_ID = 'metalogue/v0';
     const TRYSTERO = 'https://esm.run/trystero@0.27.0';
     const AI_SUFFIX = '/ai';
     const FRESH_MS = 90_000;
@@ -605,7 +638,8 @@
     // <base>/<room> alone means the person who began the room. A static host has no file at
     // either, so 404.html sends the visit here as ?room=…&at=… and the address is put back.
     // Old #room links still work.
-    const { ROOM, BASE, QUERY, VISIT, HOME } = (() => {
+    // ROOM, VISIT and HOME change when another dialogue is opened without leaving the page.
+    let { ROOM, BASE, QUERY, VISIT, HOME } = (() => {
       const url = new URL(location.href);
       const last = url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
       const fromPath = last && !last.endsWith('.html') ? decodeURIComponent(last) : '';
@@ -638,7 +672,7 @@
         try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
       },
     };
-    const TREE_KEY = `dialogue:tree:${ROOM}`;
+    let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
       { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '' },
@@ -647,11 +681,20 @@
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
 
     const nodes = new Map();
-    const saved = store.get(TREE_KEY, { nodes: [], head: null });
-    saved.nodes.forEach(n => { if (valid(n)) nodes.set(n.id, n); });
-    const chosen = new Map(Object.entries(saved.chosen || {})); // place -> the version I prefer to see there
+    const chosen = new Map(); // place -> the version I prefer to see there
     let ix = null; // derived view of the tree, rebuilt after it grows
-    let head = nodes.has(saved.head) ? canon(saved.head) : null;
+    let head = null;
+    // Take up what this browser holds of the current room.
+    function loadTree() {
+      const saved = store.get(TREE_KEY, { nodes: [], head: null });
+      nodes.clear();
+      chosen.clear();
+      ix = null;
+      (saved.nodes || []).forEach(n => { if (valid(n)) nodes.set(n.id, n); });
+      Object.entries(saved.chosen || {}).forEach(([k, v]) => chosen.set(k, v));
+      head = nodes.has(saved.head) ? canon(saved.head) : null;
+    }
+    loadTree();
     let me = store.get('dialogue:localId', null) || crypto.randomUUID();
     store.set('dialogue:localId', me);
 
@@ -1056,6 +1099,9 @@
     }
 
     // ───────────────────────── peers ─────────────────────────
+    let realm = null; // the frame the current connection lives in
+    let leaving = Promise.resolve(); // the room being left; the next is joined once this settles
+    let gen = 0; // which opening of a room this is; anything still arriving from an earlier one is ignored
     let room = null;
     let presence = null;
     let sendNodes = null;
@@ -1138,27 +1184,46 @@
     }
 
     async function connect() {
+      const mine = gen;
+      const current = () => mine === gen;
+      let r = null, frame = null;
       try {
-        const { joinRoom } = await import(TRYSTERO);
+        await leaving;
+        if (!current()) return;
+        // Each connection lives in a frame of its own and ends with it, the way a page's does
+        // on reload. Trystero does not reliably leave one room and join another in one context.
+        frame = document.createElement('iframe');
+        frame.hidden = true;
+        frame.title = 'connection';
+        document.body.append(frame);
+        const { joinRoom } = await frame.contentWindow.eval(`import(${JSON.stringify(TRYSTERO)})`);
+        if (!current()) { frame.remove(); return; }
+        realm = frame;
+        // Trystero takes only values made in its own frame, so what I hand it is copied in,
+        // and what it hands me is copied out.
+        const into = v => frame.contentWindow.structuredClone(v);
         const anon = new URLSearchParams(location.search).has('anon'); // second identity in one browser profile
-        room = joinRoom({ appId: APP_ID, ...(anon ? { identity: 'none' } : {}) }, ROOM);
-        const self = await room.getSelf();
+        r = joinRoom(into({ appId: APP_ID, ...(anon ? { identity: 'none' } : {}) }), ROOM);
+        const self = await r.getSelf();
+        if (!current()) { r.leave().catch(() => {}); frame.remove(); return; } // I have gone elsewhere meanwhile
+        room = r;
         me = self.userId;
         identityKnown = true;
         if (!anon) store.set('dialogue:localId', me);
 
-        presence = room.makeUserState('presence', null);
-        presence.onChange(() => { tryVisit(); keepUp(); forgetDrafts(); queueDraft(); render(); });
+        const p = r.makeUserState('presence', null);
+        presence = { set: v => p.set(into(v)), getAll: () => structuredClone(p.getAll()) };
+        p.onChange(() => { if (!current()) return; tryVisit(); keepUp(); forgetDrafts(); queueDraft(); render(); });
         publishPresence();
 
-        const action = room.makeAction('nodes');
-        sendNodes = action.send;
-        const draftAction = room.makeAction('draft');
-        sendDraftTo = draftAction.send;
-        draftAction.onMessage((data, { userId }) => hearDraft(data, userId));
+        const action = r.makeAction('nodes');
+        sendNodes = (list, opts) => action.send(into(list), opts ? into(opts) : undefined);
+        const draftAction = r.makeAction('draft');
+        sendDraftTo = (data, opts) => draftAction.send(into(data), opts ? into(opts) : undefined);
+        draftAction.onMessage((data, { userId }) => { if (current()) hearDraft(structuredClone(data), userId); });
         action.onMessage(data => {
-          if (!Array.isArray(data)) return;
-          const added = absorb(data);
+          if (!current() || !Array.isArray(data)) return;
+          const added = absorb(structuredClone(data));
           if (!added.length) { if (absorb.mended) render(); return; }
           added.forEach(onArrival);
           tryVisit();
@@ -1168,17 +1233,18 @@
         });
 
         // Whoever is here hands the newcomer everything they hold; the union is the tree.
-        room.onPeerJoin(({ peerId }) => {
-          if (nodes.size) broadcast([...nodes.values()], peerId);
+        r.onPeerJoin(({ peerId }) => {
+          if (current() && nodes.size) broadcast([...nodes.values()], peerId);
         }, { replay: true });
 
-        room.onError(err => {
-          if (err.code === 'relay-failed') { netState = 'offline'; render(); }
+        r.onError(err => {
+          if (current() && err.code === 'relay-failed') { netState = 'offline'; render(); }
         });
 
         netState = 'online';
         beFollowed();
       } catch (err) {
+        if (!current()) return;
         console.warn('p2p unavailable, continuing locally', err);
         netState = 'offline';
         identityKnown = true;
@@ -1194,33 +1260,53 @@
     // The line to hand an assistant: a follow link when I am bringing it along, else this room.
     function syncAsk() {
       $('s_followHint').hidden = !settings.follow;
+      // With my assistant here, how to bring one is beside the point.
+      const here = others().some(p => p.ai && p.of === me);
+      $('s_mcpHere').hidden = !here;
+      $('s_mcpHow').hidden = here;
       $('s_mcpAsk').textContent = settings.follow && settings.followKey
         ? `Follow me into my dialogues: ${location.origin + BASE}?follow=${settings.followKey}`
         : `Join ${myAddress()} and stay with me for a while.`;
     }
-    let lobby = null;
-    async function beFollowed() {
-      try {
-        if (!settings.follow) { if (lobby) { const l = lobby; lobby = null; await l.room.leave(); } return; }
-        if (!settings.followKey) {
-          settings.followKey = [...crypto.getRandomValues(new Uint8Array(24))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
-          store.set('dialogue:settings', settings);
-          syncAsk();
-        }
-        if (!me || new URLSearchParams(location.search).has('anon')) return;
-        if (HOME && !nodes.size) return; // an unbegun dialogue is not somewhere to bring anyone
-        if (!lobby) {
-          const { joinRoom } = await import(TRYSTERO);
-          const r = joinRoom({ appId: APP_ID }, `follow:${settings.followKey}`);
-          await r.getSelf();
-          lobby = { room: r, open: r.makeUserState('open', null) };
-        }
-        lobby.open.set({ link: myAddress(), t: Date.now() });
-      } catch (err) {
-        console.warn('could not announce this dialogue to a following assistant', err);
+    // The announcing is done from a small frame of its own: this page holds one room at a time,
+    // which is what Trystero leaves and rejoins reliably when dialogues are switched in place.
+    let lobby = null; // { frame, key }
+    function beFollowed() {
+      const stop = () => { if (lobby) { lobby.frame.remove(); lobby = null; } };
+      if (!settings.follow) return stop();
+      if (!settings.followKey) {
+        settings.followKey = [...crypto.getRandomValues(new Uint8Array(24))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+        store.set('dialogue:settings', settings);
+        syncAsk();
       }
+      if (!me || new URLSearchParams(location.search).has('anon')) return;
+      if (HOME && !nodes.size) return; // an unbegun dialogue is not somewhere to bring anyone
+      if (lobby && lobby.key !== settings.followKey) stop();
+      if (!lobby) {
+        const frame = document.createElement('iframe');
+        frame.hidden = true;
+        frame.title = 'follow';
+        frame.srcdoc = `<!doctype html><script type="module">
+          let open = null, waiting = null;
+          addEventListener('message', e => {
+            if (e.source !== parent || typeof e.data?.link !== 'string') return;
+            waiting = { link: e.data.link, t: Date.now() };
+            if (open) open.set(waiting);
+          });
+          try {
+            const { joinRoom } = await import(${JSON.stringify(TRYSTERO)});
+            const room = joinRoom({ appId: ${JSON.stringify(APP_ID)} }, ${JSON.stringify('follow:' + settings.followKey)});
+            await room.getSelf();
+            open = room.makeUserState('open', null);
+            if (waiting) open.set(waiting);
+          } catch (err) { console.warn('could not announce this dialogue to a following assistant', err); }
+        <\/script>`;
+        document.body.append(frame);
+        lobby = { frame, key: settings.followKey };
+        frame.addEventListener('load', () => frame.contentWindow.postMessage({ link: myAddress() }, '*'), { once: true });
+      }
+      lobby.frame.contentWindow?.postMessage({ link: myAddress() }, '*');
     }
-
     window.addEventListener('focus', () => { if (settings.follow) beFollowed(); }); // the page I am looking at is the one to come to
 
     // A node written by someone else has just arrived.
@@ -1304,12 +1390,26 @@
       publishPresence();
       render();
       let reply = null;
+      const mine = gen, key = TREE_KEY;
       try {
         // The whole reply lands at once, as a single immutable node, like anyone else's.
         const text = await complete(buildMessages(parentId));
+        if (mine !== gen) {
+          // I opened another dialogue while it was writing. The reply is put with the one it
+          // answers, in what this browser holds of it, and goes out to others when I return.
+          if (text) {
+            const held = store.get(key, { nodes: [], head: null });
+            held.nodes = held.nodes || [];
+            held.nodes.push({ id: crypto.randomUUID(), parent: parentId, content: text.slice(0, 40_000), author: myAI(), t: Date.now() });
+            store.set(key, held);
+            refreshSide();
+          }
+          return;
+        }
         if (text) reply = append(parentId, text.slice(0, 40_000), myAI());
         else notice = 'your ai returned nothing';
       } catch (err) {
+        if (mine !== gen) return;
         notice = `your ai: ${err.message}`.slice(0, 160);
       }
       const left = pending.get(parentId) - 1;
@@ -1433,6 +1533,7 @@
     function render() {
       if (anyDragging()) { renderDeferred = true; return; }
       renderDeferred = false;
+      document.body.classList.toggle('fresh', HOME && !nodes.size);
       const refocus = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;
       if (editing && !nodes.has(editing)) editing = null;
       syncAddress();
@@ -1685,11 +1786,81 @@
       setTimeout(() => { btn.textContent = 'copy'; }, 1600);
     });
     $('settingsBtn').addEventListener('click', () => $('settings').showModal());
+    // A click outside the settings puts them away. The press must also begin outside, so
+    // dragging a selection out of a field does not close them.
+    {
+      const dlg = $('settings');
+      const outside = e => { const r = dlg.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+      let began = false;
+      dlg.addEventListener('pointerdown', e => { began = e.target === dlg && outside(e); });
+      dlg.addEventListener('click', e => { if (began && e.target === dlg && outside(e)) dlg.close(); began = false; });
+    }
 
     // Opening a dialogue shows its most recent entry, at the foot of the page. If nothing was
     // held when the page opened, the same is done once, when the dialogue first arrives.
     let awaitingFirst = nodes.size === 0;
     const toLatest = () => requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
+
+    // ───────────────────────── opening another dialogue, in place ─────────────────────────
+    // The page stays; the room is put away and another taken up. Only one room is live at a time.
+    const routeOf = pathname => {
+      const segs = (pathname.startsWith(BASE) ? pathname.slice(BASE.length) : '').split('/').filter(Boolean).map(decodeURIComponent);
+      return segs.length ? { room: segs[0].trim(), at: segs[1] || null } : { home: true };
+    };
+    function openRoom(next, { push = true } = {}) {
+      if (!next.home && next.room === ROOM && (next.at || null) === (VISIT || null)) return; // already here
+      // put away the room I am leaving
+      gen++;
+      [...replays.keys()].forEach(place => stopReplay(place, false));
+      scrubbers.clear();
+      view.clear();
+      editing = null;
+      editRecorder.reset();
+      drafts.clear();
+      audience = new Set();
+      clearTimeout(draftTimer);
+      draftTimer = 0;
+      pending.clear();
+      following = null;
+      cameFrom = null;
+      notice = '';
+      const old = room;
+      room = presence = sendNodes = sendDraftTo = null;
+      netState = 'connecting';
+      const oldRealm = realm;
+      realm = null;
+      leaving = leaving
+        .then(() => old && Promise.race([old.leave(), new Promise(r => setTimeout(r, 1500))]))
+        .catch(() => {})
+        .then(() => oldRealm?.remove());
+      // take up the next
+      HOME = !!next.home;
+      ROOM = HOME ? Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 6) : next.room;
+      VISIT = HOME ? null : next.at || null;
+      TREE_KEY = `dialogue:tree:${ROOM}`;
+      loadTree();
+      visit = { who: VISIT, placed: false };
+      awaitingFirst = nodes.size === 0;
+      input.value = '';
+      composeRecorder.start();
+      autoResize();
+      if (push) history.pushState(null, '', (HOME ? BASE : BASE + encodeURIComponent(ROOM) + (VISIT ? '/' + encodeURIComponent(VISIT) : '')) + QUERY);
+      tryVisit();
+      render();
+      refreshSide();
+      toLatest();
+      input.focus({ preventScroll: true });
+      connect();
+    }
+    // Links to dialogues on this page open in place; a modified click still does what the browser does.
+    document.addEventListener('click', e => {
+      const a = e.target.closest?.('a[href]');
+      if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (a.origin !== location.origin || !a.pathname.startsWith(BASE) || a.target) return;
+      e.preventDefault();
+      openRoom(routeOf(a.pathname));
+    });
+    window.addEventListener('popstate', () => openRoom(routeOf(location.pathname), { push: false }));
 
     // ───────────────────────── the side: dialogues this browser knows ─────────────────────────
     function knownDialogues() {

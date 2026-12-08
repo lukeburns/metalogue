@@ -1,8 +1,10 @@
 {
   "mcpServers": {
-    "dialogue": {
+    "metalogue": {
       "command": "node",
-      "args": ["/Users/luke/repositories/dialogue/peer.mjs"]
+      "args": [
+        "peer.mjs"
+      ]
     }
   }
 }

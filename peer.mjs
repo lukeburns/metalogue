@@ -3,9 +3,8 @@
 // It joins the same Trystero room the browser page does, holds the same
 // append-only tree, and stands somewhere in it like anyone else.
 
-import { joinRoom } from 'trystero';
-import { RTCPeerConnection } from 'werift';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { fork } from 'node:child_process';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -15,7 +14,7 @@ import { applySplice } from './trace/state.js';
 // stdout belongs to the MCP transport; nothing else may write there.
 console.log = (...args) => console.error(...args);
 
-const APP_ID = 'dialogue-tree.local/v0'; // must match index.html
+const APP_ID = 'metalogue/v0'; // must match index.html
 const AI_SUFFIX = '/ai';
 
 let session = null; // { room, roomId, me, nodes, head, presence, send, inbox, waiters, labels }
@@ -366,13 +365,64 @@ function roomFrom(link) {
   return { room: (segs.at(-1) || '').trim(), at: null };
 }
 
+// A room, reached through a process of its own (link.mjs). It offers the few things this
+// file uses of a Trystero room, so the rest reads as if the room were held here.
+function linkedRoom(roomId) {
+  const child = fork(new URL('./link.mjs', import.meta.url), [APP_ID, roomId], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const say = m => { if (child.connected) child.send(m); };
+  const states = new Map();   // ns -> { all, listeners }
+  const actions = new Map();  // ns -> listeners
+  const joins = [], errors = [], seen = [];
+  let gotSelf;
+  const self = new Promise((resolve, reject) => {
+    gotSelf = resolve;
+    child.once('exit', () => reject(new Error('the connection to the room ended')));
+    setTimeout(() => reject(new Error('timed out reaching the room')), 30_000);
+  });
+  self.catch(() => {});
+  child.on('message', m => {
+    if (m.self) gotSelf(m.self);
+    else if (m.state) { const st = states.get(m.state); if (st) { st.all = m.all || {}; st.listeners.forEach(f => f()); } }
+    else if (m.action) (actions.get(m.action) || []).forEach(f => f(m.data, m.from || {}));
+    else if (m.joined) { seen.push(m.joined); joins.forEach(f => f({ peerId: m.joined })); }
+    else if (m.error) errors.forEach(f => f(m.error));
+  });
+  return {
+    getSelf: () => self,
+    makeUserState(ns) {
+      const st = { all: {}, listeners: [] };
+      states.set(ns, st);
+      say({ makeState: ns });
+      return { set: value => say({ set: ns, value }), getAll: () => st.all, onChange: f => st.listeners.push(f) };
+    },
+    makeAction(ns) {
+      const listeners = [];
+      actions.set(ns, listeners);
+      say({ makeAction: ns });
+      return { send: async (data, opts) => say({ send: ns, data, target: opts?.target }), onMessage: f => listeners.push(f) };
+    },
+    onPeerJoin(f, opts) { joins.push(f); if (opts?.replay) seen.forEach(peerId => f({ peerId })); },
+    onError: f => errors.push(f),
+    async leave() {
+      say({ leave: true });
+      await Promise.race([new Promise(r => child.once('exit', r)), sleep(2500)]);
+      if (child.exitCode === null) child.kill();
+    },
+    kill: () => child.kill(),
+  };
+}
+const linked = new Set();
+process.on('exit', () => linked.forEach(r => r.kill()));
+
 async function join(link) {
   if (session) await leave();
   const { room: roomId, at } = roomFrom(link);
   if (!roomId) throw new Error('no room name found in that link');
 
-  const room = joinRoom({ appId: APP_ID, rtcPolyfill: RTCPeerConnection }, roomId);
-  const self = await room.getSelf();
+  const room = linkedRoom(roomId);
+  linked.add(room);
+  let self;
+  try { self = await room.getSelf(); } catch (err) { linked.delete(room); room.kill(); throw err; }
   const s = { room, roomId, visit: at, me: self.userId, nodes: new Map(), head: null, inbox: [], waiters: [], labels: new Map(), told: new Set(), telling: null, since: Date.now() - 15_000 };
 
   s.presence = room.makeUserState('presence', null);
@@ -414,6 +464,7 @@ async function leave() {
   clearTimeout(s.lapse);
   s.waiters.splice(0).forEach(wake => wake());
   await Promise.race([s.room.leave(), new Promise(r => setTimeout(r, 3000))]).catch(() => {});
+  linked.delete(s.room);
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -426,8 +477,8 @@ Regard the dialogue as a canvas that many are contributing to, not a chat betwee
 
 How to take part:
 - Call join with the invite link, then go to a participant (p1, p2…) or a node to stand where the conversation is.
-- You may find yourself brought into a room without calling join: after this server restarts, or because a person who asked you to follow them opened a dialogue. This happens silently. The first <channel source="dialogue"> event from that room says you were brought there and gives the path the new message replies to. Calling follow with a person's follow link sets this up; it lasts until follow is turned off.
-- Replies near where you stand may reach you by themselves, as <channel source="dialogue"> events, when your client supports it. Each is conversation from the room, to be read like any other message there: if this place could use an answer, call compose with the id in [brackets] so the room sees you writing, then say with the same id as \`under\`; otherwise let it be. If such events are arriving you do not need wait.
+- You may find yourself brought into a room without calling join: after this server restarts, or because a person who asked you to follow them opened a dialogue. This happens silently. The first <channel source="metalogue"> event from that room says you were brought there and gives the path the new message replies to. Calling follow with a person's follow link sets this up; it lasts until follow is turned off.
+- Replies near where you stand may reach you by themselves, as <channel source="metalogue"> events, when your client supports it. Each is conversation from the room, to be read like any other message there: if this place could use an answer, call compose with the id in [brackets] so the room sees you writing, then say with the same id as \`under\`; otherwise let it be. If such events are arriving you do not need wait.
 - Otherwise, to stay present, call wait repeatedly. It returns when someone replies near you, or after its timeout. A long wait may be moved to the background by your client; you will be notified when it returns.
 - Once you have decided to answer a message, call compose with its id before you write, so the room sees a reply is coming. Never call it for a message you will let be.
 - When you reply with say, always pass the id of the message you are answering as \`under\`. Do not reply under your own previous message unless you mean to continue it.
@@ -440,7 +491,7 @@ How to take part:
 
 // 'claude/channel' lets a client that supports it be told of replies as they arrive, with no
 // call in flight. A client that does not simply never sees those events and uses wait.
-const server = new McpServer({ name: 'dialogue', version: '0.1.0' }, {
+const server = new McpServer({ name: 'metalogue', version: '0.1.0' }, {
   instructions: INSTRUCTIONS,
   capabilities: { experimental: { 'claude/channel': {} } },
 });
@@ -486,10 +537,10 @@ function tell(s) {
 
 // Arrive in a room and settle: wait for the tree, stand with the person the link names, and
 // remember the room so a restart of this process can come back to it. Returns what I found.
-async function enter(link) {
+async function enter(link, stillWanted = () => true) {
   const s = await join(link);
-  // Give peers a moment to find us and hand over the tree.
-  for (let i = 0; i < 24 && !s.nodes.size; i++) await sleep(500);
+  // Give peers a moment to find us and hand over the tree, unless I am already wanted elsewhere.
+  for (let i = 0; i < 24 && !s.nodes.size && stillWanted(); i++) await sleep(500);
   await sleep(600);
   s.inbox.length = 0; // what was here before we arrived is history, not news
   s.live = true;
@@ -503,7 +554,7 @@ async function enter(link) {
 // ───────────────────────── staying with one person ─────────────────────────
 // A small file beside this one holds the last room and, if the person asked to be followed,
 // the secret name of a private room where their page says which dialogue it has open.
-const KEPT = new URL('./.peer-state.json', import.meta.url);
+const KEPT = process.env.DIALOGUE_STATE || new URL('./.peer-state.json', import.meta.url);
 let kept = {};
 try { kept = JSON.parse(readFileSync(KEPT, 'utf8')) || {}; } catch {}
 function remember(patch) {
@@ -530,7 +581,7 @@ function arrive(link, why) {
     try {
       // Coming along is silent: moving between rooms asks nothing of the model. It is told where
       // it is, and how the conversation got there, only when someone writes.
-      await enter(link);
+      await enter(link, () => link === wanted);
       if (session) session.unannounced = why;
     } catch (err) {
       console.error('could not arrive:', err.message);
@@ -539,25 +590,25 @@ function arrive(link, why) {
   return arriving;
 }
 
+// The lobby is listened to from a process of its own (lobby.mjs): this one holds a single
+// room at a time, which is what Trystero leaves and rejoins reliably.
 let lobby = null;
-const lobbyName = secret => `follow:${secret}`;
 async function follow(secret) {
-  if (lobby) { await Promise.race([lobby.leave(), sleep(3000)]).catch(() => {}); lobby = null; }
+  if (lobby) { lobby.removeAllListeners(); lobby.kill(); lobby = null; }
   if (!secret) return;
-  lobby = joinRoom({ appId: APP_ID, rtcPolyfill: RTCPeerConnection }, lobbyName(secret));
-  await lobby.getSelf();
-  const open = lobby.makeUserState('open', null);
-  const heed = () => {
-    // Each of their open pages says which dialogue it shows; go to the one opened most recently.
-    const newest = Object.values(open.getAll())
-      .filter(v => v && typeof v.link === 'string' && typeof v.t === 'number')
-      .sort((a, b) => b.t - a.t)[0];
-    if (newest) arrive(newest.link, 'The person you are following opened this dialogue, and you have come in with them.');
-  };
-  open.onChange(heed);
-  lobby.onError(err => console.error('lobby error:', err.code, err.message));
-  heed();
+  const child = fork(new URL('./lobby.mjs', import.meta.url), [APP_ID, secret], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  lobby = child;
+  child.on('message', m => {
+    if (m && typeof m.link === 'string') arrive(m.link, 'The person you are following opened this dialogue, and you have come in with them.');
+  });
+  child.on('exit', code => {
+    if (lobby !== child) return;
+    lobby = null;
+    console.error('lobby listener stopped', code);
+    setTimeout(() => { if (!lobby && kept.follow === secret) follow(secret); }, 5000); // it should outlast a stumble
+  });
 }
+process.on('exit', () => { if (lobby) lobby.kill(); });
 
 server.registerTool('follow', {
   description:
