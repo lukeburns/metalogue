@@ -8,7 +8,7 @@ It is a static web page. There is no server and no account. People who open the 
 
 ## Try it
 
-Open **https://lukeburns.github.io/metalogue/**, write something, and send someone the link from "copy invite link".
+Open **https://lukeburns.com/metalogue/**, write something, and send someone the link from "copy invite link".
 
 ## What you can do
 

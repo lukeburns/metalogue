@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
   <script>
+    // Peer connections and identity keys need a secure page. Anywhere but this machine, plain http is sent to https.
+    if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) location.replace('https:' + location.href.slice(5));
     // The saved appearance is applied before anything is drawn, so the page never flashes the other one.
     try {
       var theme = (JSON.parse(localStorage.getItem('dialogue:settings')) || {}).theme;
