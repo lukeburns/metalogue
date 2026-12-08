@@ -1717,7 +1717,8 @@
         at.get(top.n.id).x = first ? first.x : cols++;
       }
       const dy = Math.max(5, Math.min(17, (innerHeight - 190) / Math.max(1, deep)));
-      const dx = Math.max(5, Math.min(17, 180 / Math.max(1, cols)));
+      const dx = Math.max(3, Math.min(17, 184 / Math.max(1, cols)));
+      const tight = Math.max(0.55, Math.min(1, Math.min(dx, dy) / 7)); // marks shrink as the tree grows crowded
       const X = p => 8 + p.x * dx, Y = p => 8 + p.y * dy;
       const on = new Set(path.map(n => n.id));
       const g = svg('svg', { width: 16 + (cols - 1) * dx, height: 16 + deep * dy });
@@ -1736,7 +1737,7 @@
         }
         const one = svg('g');
         const cls = 'pt' + (on.has(id) ? ' on' : '') + (id === head ? ' here' : '') + (unread.has(id) ? ' new' : '');
-        const r = id === head ? 3.6 : 2.6;
+        const r = (id === head ? 3.6 : 2.6) * (id === head ? Math.max(tight, 0.8) : tight);
         // a message an AI wrote is a diamond, as an assistant's mark is
         one.append(isAI(shown(id).author)
           ? svg('rect', { x: X(p) - r, y: Y(p) - r, width: 2 * r, height: 2 * r, transform: `rotate(45 ${X(p)} ${Y(p)})` }, cls)
@@ -1749,7 +1750,7 @@
           ring.style.setProperty('--c', colourOf(who));
           one.append(ring);
         });
-        const hit = svg('circle', { cx: X(p), cy: Y(p), r: Math.max(4, Math.min(dx, dy) / 2 + 1) }, 'hit');
+        const hit = svg('circle', { cx: X(p), cy: Y(p), r: Math.max(1.6, Math.min(6, Math.min(dx, dy) / 2 + 0.5)) }, 'hit');
         const title = svg('title');
         const says = shown(id).content.replace(/\s+/g, ' ');
         title.textContent = (unread.has(id) ? 'new · ' : '') + (says.length > 90 ? says.slice(0, 90) + '…' : says) + ((standing.get(id) || []).length ? ' · someone is here' : '');
@@ -1765,6 +1766,9 @@
       g.append(edges, points);
       map.replaceChildren(g);
       map.hidden = false;
+      // a tree too large to fit is scrolled so that where I stand is in view
+      const mine = head !== null ? at.get(head) : null;
+      if (mine) { map.scrollLeft = X(mine) - map.clientWidth / 2; map.scrollTop = Y(mine) - map.clientHeight / 2; }
     }
 
     // ───────────────────────── pointers ─────────────────────────
