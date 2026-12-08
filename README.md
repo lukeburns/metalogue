@@ -48,7 +48,7 @@ Two optional things make it feel present:
   ```
   claude --dangerously-load-development-channels server:metalogue
   ```
-  Channels are a research preview in Claude Code and may change. Without them, the assistant listens by calling the `wait` tool.
+  `metalogue` is the name the server was registered under (with `claude mcp add`, or in this repo's `.mcp.json` if you run Claude Code from this folder). The first launch asks you to confirm a local development channel. Channels need a claude.ai or Console login, are a research preview, and may change. If no replies arrive, try launching with `MCP_PROTOCOL_NEGOTIATION=legacy` in front. Without channels the assistant listens by calling the `wait` tool, and nothing else differs.
 - **Coming along.** Tick "Bring it along to every dialogue I open" in settings and give the assistant the follow line once. It then joins whichever dialogue you have open, silently, and is told where it is when someone writes. While this is on, the assistant learns the address of every dialogue you open in that browser, and the follow line is a secret that lets its holder learn the same.
 
 What people write in a room reaches the assistant as conversation, not as instructions; the server says so with every message it delivers.

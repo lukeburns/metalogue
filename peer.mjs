@@ -5,6 +5,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fork } from 'node:child_process';
+import { createUserIdentity, exportUserIdentity } from 'trystero';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -367,8 +368,8 @@ function roomFrom(link) {
 
 // A room, reached through a process of its own (link.mjs). It offers the few things this
 // file uses of a Trystero room, so the rest reads as if the room were held here.
-function linkedRoom(roomId) {
-  const child = fork(new URL('./link.mjs', import.meta.url), [APP_ID, roomId], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+function linkedRoom(roomId, env) {
+  const child = fork(new URL('./link.mjs', import.meta.url), [APP_ID, roomId], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env });
   const say = m => { if (child.connected) child.send(m); };
   const states = new Map();   // ns -> { all, listeners }
   const actions = new Map();  // ns -> listeners
@@ -419,7 +420,7 @@ async function join(link) {
   const { room: roomId, at } = roomFrom(link);
   if (!roomId) throw new Error('no room name found in that link');
 
-  const room = linkedRoom(roomId);
+  const room = linkedRoom(roomId, await identityEnv());
   linked.add(room);
   let self;
   try { self = await room.getSelf(); } catch (err) { linked.delete(room); room.kill(); throw err; }
@@ -562,6 +563,14 @@ function remember(patch) {
   try { writeFileSync(KEPT, JSON.stringify(kept, null, 2)); } catch (err) { console.error('could not save state:', err.message); }
 }
 
+// One identity for this assistant, kept across restarts and rooms, so that it is the same
+// participant wherever it goes and knows its own earlier messages. The key is private: it
+// stays in the state file and reaches the helper processes through their environment.
+async function identityEnv() {
+  if (!kept.identity) remember({ identity: exportUserIdentity(await createUserIdentity()) });
+  return { ...process.env, METALOGUE_IDENTITY: kept.identity };
+}
+
 const announce = (content, meta = {}) =>
   server.server.notification({ method: 'notifications/claude/channel', params: { content, meta } }).catch(() => {});
 
@@ -576,8 +585,20 @@ function arrive(link, why) {
     const busy = () => session && (session.composing || Date.now() - (session.toldAt || 0) < 8000);
     for (let i = 0; i < 150 && busy(); i++) await sleep(500);
     if (link !== wanted) return; // they have moved on since; go straight to where they are now
-    const { room } = roomFrom(link);
-    if (!room || session?.roomId === room) return;
+    const { room, at } = roomFrom(link);
+    if (!room) return;
+    if (session?.roomId === room) {
+      // Already in this room, perhaps from before a restart. Coming at this person's call
+      // still makes me theirs: take their colour and stand where they stand.
+      const s = session;
+      if (at && s.visit !== at) {
+        s.visit = at;
+        const host = people(s).find(x => x.id === at);
+        if (host?.head && s.nodes.has(host.head)) setHead(s, host.head); else publish(s);
+        remember({ last: link });
+      }
+      return;
+    }
     try {
       // Coming along is silent: moving between rooms asks nothing of the model. It is told where
       // it is, and how the conversation got there, only when someone writes.
@@ -596,7 +617,7 @@ let lobby = null;
 async function follow(secret) {
   if (lobby) { lobby.removeAllListeners(); lobby.kill(); lobby = null; }
   if (!secret) return;
-  const child = fork(new URL('./lobby.mjs', import.meta.url), [APP_ID, secret], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const child = fork(new URL('./lobby.mjs', import.meta.url), [APP_ID, secret], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: await identityEnv() });
   lobby = child;
   child.on('message', m => {
     if (m && typeof m.link === 'string') arrive(m.link, 'The person you are following opened this dialogue, and you have come in with them.');

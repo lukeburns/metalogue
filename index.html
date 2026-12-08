@@ -1228,6 +1228,7 @@
           const added = absorb(structuredClone(data));
           if (!added.length) { if (absorb.mended) render(); return; }
           added.forEach(onArrival);
+          refreshSide(); // a dialogue I was invited to appears in the side once it arrives
           tryVisit();
           keepUp();
           render();

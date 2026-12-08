@@ -4,7 +4,7 @@
 // Everything crosses to the peer as plain messages:
 //   to the peer:   { self } · { state: ns, all } · { action: ns, data, from } · { joined: peerId } · { error }
 //   from the peer: { makeState: ns } · { set: ns, value } · { makeAction: ns } · { send: ns, data, target } · { leave }
-import { joinRoom } from 'trystero';
+import { joinRoom, importUserIdentity } from 'trystero';
 import { RTCPeerConnection } from 'werift';
 
 console.log = (...args) => console.error(...args); // stdout is not ours to write to
@@ -14,7 +14,10 @@ if (!appId || !roomId || !process.send) process.exit(1);
 process.on('disconnect', () => process.exit(0)); // the peer has gone; so do I
 const tell = m => { try { process.send(m); } catch {} };
 
-const room = joinRoom({ appId, rtcPolyfill: RTCPeerConnection }, roomId);
+// The assistant's own lasting identity, if the peer gave one; otherwise a passing one.
+const key = process.env.METALOGUE_IDENTITY;
+const identity = key ? await importUserIdentity(key) : 'none';
+const room = joinRoom({ appId, rtcPolyfill: RTCPeerConnection, identity }, roomId);
 const states = new Map(), actions = new Map();
 room.onPeerJoin(({ peerId }) => tell({ joined: peerId }), { replay: true });
 room.onError(err => tell({ error: { code: err.code, message: err.message } }));

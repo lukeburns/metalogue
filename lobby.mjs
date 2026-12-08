@@ -2,7 +2,7 @@
 // It sits in the private room a person's pages announce themselves in, and reports which
 // dialogue they opened most recently. It is kept apart from the peer because Trystero does
 // not reliably leave and rejoin rooms while the same process holds another room open.
-import { joinRoom } from 'trystero';
+import { joinRoom, importUserIdentity } from 'trystero';
 import { RTCPeerConnection } from 'werift';
 
 console.log = (...args) => console.error(...args); // stdout is not ours to write to
@@ -11,7 +11,9 @@ const [appId, secret] = process.argv.slice(2);
 if (!appId || !secret || !process.send) process.exit(1);
 process.on('disconnect', () => process.exit(0)); // the peer has gone; so do I
 
-const room = joinRoom({ appId, rtcPolyfill: RTCPeerConnection }, `follow:${secret}`);
+const key = process.env.METALOGUE_IDENTITY;
+const identity = key ? await importUserIdentity(key) : 'none';
+const room = joinRoom({ appId, rtcPolyfill: RTCPeerConnection, identity }, `follow:${secret}`);
 await room.getSelf();
 const open = room.makeUserState('open', null);
 let last = '';
