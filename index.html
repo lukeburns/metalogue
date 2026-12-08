@@ -85,6 +85,33 @@
       flex-direction: column;
     }
 
+    /* ==================== THE MAP ==================== */
+    /* The whole tree, small, at the right edge: the path I am reading drawn heavier, everyone's
+       marks where they stand. A point is a message; clicking one walks there. */
+    .map { position: fixed; top: 3.4rem; right: 0.9rem; z-index: 4; max-height: calc(100vh - 9rem); max-width: 200px; overflow: auto; scrollbar-width: none; }
+    .map::-webkit-scrollbar { display: none; }
+    .map svg { display: block; overflow: visible; }
+    .map .edge { fill: none; stroke: var(--muted); stroke-width: 1; opacity: 0.4; }
+    .map .edge.on { stroke: var(--ink); stroke-width: 1.3; opacity: 0.75; }
+    .map .pt { fill: var(--muted); opacity: 0.6; }
+    .map .pt.on { fill: var(--ink); opacity: 0.9; }
+    .map .pt.here { fill: var(--now); opacity: 1; }
+    .map .who { fill: none; stroke: var(--c); stroke-width: 1.4; }
+    .map .hit { fill: transparent; cursor: pointer; }
+    .map g:hover .pt { fill: var(--ink); opacity: 1; }
+    body.fresh .map { display: none; }
+    @media (max-width: 860px) { .map { display: none; } }
+
+    /* ==================== POINTERS ==================== */
+    /* Where the others' pointers are, for those reading the same messages: a small arrow in
+       each person's colour, and a faint light around it. */
+    .cursor { position: absolute; top: 0; left: 0; z-index: 6; pointer-events: none; transition: transform 90ms linear, opacity 400ms; will-change: transform; }
+    .cursor.gone { opacity: 0; }
+    .cursor svg { display: block; width: 14px; height: 14px; fill: var(--c); stroke: var(--bg); stroke-width: 1; }
+    .cursor.mine { transition: opacity 400ms; --c: var(--now); }
+    .cursor::before { content: ''; position: absolute; left: -130px; top: -130px; width: 260px; height: 260px; border-radius: 50%;
+      background: radial-gradient(closest-side, var(--c), transparent); opacity: 0.09; }
+
     /* ==================== THE ROOM (top bar) ==================== */
     .room {
       position: fixed;
@@ -344,7 +371,7 @@
     }
     body.side-open .side { transform: none; visibility: visible; }
     .side a { display: block; text-decoration: none; border-radius: 6px; }
-    .side-name { position: absolute; top: 0.55rem; left: 2.9rem; height: 24px; display: flex; align-items: center;
+    .side-name { text-decoration: none; position: absolute; top: 0.55rem; left: 2.9rem; height: 24px; display: flex; align-items: center;
       font-family: var(--font-serif); font-size: 0.95rem; color: var(--ink); letter-spacing: 0.01em; user-select: none; }
     .side-new { display: flex !important; align-items: center; gap: 0.55rem; padding: 0.5rem 0.6rem; margin-bottom: 0.9rem; font-size: 0.78rem; color: var(--muted); }
     .plus { position: relative; width: 11px; height: 11px; flex-shrink: 0; }
@@ -456,9 +483,15 @@
       color: var(--ink);
       padding: 1.6rem 1.7rem 1.3rem;
       width: min(430px, calc(100vw - 2rem));
+      max-height: calc(100vh - 2rem);
+      max-height: calc(100dvh - 2rem);
+      overflow-y: auto;
+      overscroll-behavior: contain;
       font-family: var(--font-sans);
       font-size: 0.82rem;
     }
+    /* While settings are open the page behind holds still, so scrolling belongs to the dialog. */
+    html:has(dialog[open]) { overflow: hidden; }
     dialog::backdrop { background: var(--veil); }
     dialog h2 {
       font-family: var(--font-serif);
@@ -511,7 +544,7 @@
 <body>
   <button type="button" id="sideBtn" class="side-btn" title="dialogues" aria-label="dialogues" aria-controls="side"><span></span></button>
   <aside id="side" class="side" aria-label="Dialogues in this browser">
-    <div class="side-name">metalogue</div>
+    <a id="sideName" class="side-name" href="#" title="New dialogue">metalogue</a>
     <a id="sideNew" class="side-new" href="#"><span class="plus" aria-hidden="true"></span>New</a>
     <nav id="sideList"></nav>
     <button type="button" id="settingsBtn" class="side-settings">Settings</button>
@@ -522,6 +555,8 @@
       <button type="button" id="copyBtn" class="link-btn">copy invite link</button>
     </div>
   </header>
+
+  <nav id="map" class="map" aria-label="Map of this dialogue" hidden></nav>
 
   <main>
     <section id="spine" class="spine" aria-label="Dialogue spine"></section>
@@ -552,7 +587,7 @@
       </label>
 
       <h2>Writing</h2>
-      <label class="check"><input type="checkbox" id="s_live" /> Let people beside me watch me write</label>
+      <label class="check"><input type="checkbox" id="s_live" /> Let people beside me watch me write, and see my pointer</label>
       <p class="hint">While you write a reply, people standing at the same message see your draft as you type it, before you send. It is sent only to them, not to the rest of the room.</p>
       <label class="check"><input type="checkbox" id="s_trace" /> Share how I write</label>
       <p class="hint">Each message you send carries its trace: every keystroke with its timing, including what you deleted. Others can replay it and see what was cut. Turn this off to send only the final text. Messages already sent keep theirs.</p>
@@ -1290,6 +1325,9 @@
         const draftAction = r.makeAction('draft');
         sendDraftTo = (data, opts) => draftAction.send(into(data), opts ? into(opts) : undefined);
         draftAction.onMessage((data, { userId }) => { if (current()) hearDraft(structuredClone(data), userId); });
+        const cursorAction = r.makeAction('cursor');
+        sendCursor = data => { try { Promise.resolve(cursorAction.send(into(data))).catch(() => {}); } catch {} };
+        cursorAction.onMessage((data, { userId }) => { if (current()) hearCursor(structuredClone(data), userId); });
         action.onMessage(data => {
           if (!current() || !Array.isArray(data)) return;
           const added = absorb(structuredClone(data));
@@ -1564,14 +1602,174 @@
     // Presence without names: each participant is a dot of their own colour.
     function dot(p, cls = '', withAi = false) {
       // An assistant wears the colour of the person it came with, and differs only in shape.
+      const d = el('span', 'dot' + (p.ai ? ' ai' : '') + (withAi ? ' with-ai' : '') + (cls ? ' ' + cls : ''));
+      d.style.setProperty('--c', colourOf(p));
+      return d;
+    }
+    function colourOf(p) {
       const wearer = p.ai && p.of ? p.of : p.id;
       let h = 0;
       for (const ch of wearer) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-      const d = el('span', 'dot' + (p.ai ? ' ai' : '') + (withAi ? ' with-ai' : '') + (cls ? ' ' + cls : ''));
       // Others take hues from orange round to violet; the pinks and reds are left to "me" and mine.
-      d.style.setProperty('--c', wearer === me ? 'var(--now)' : `hsl(${20 + (h % 265)} 62% var(--dot-light))`);
-      return d;
+      return wearer === me ? 'var(--now)' : `hsl(${20 + (h % 265)} 62% var(--dot-light))`;
     }
+
+    // ───────────────────────── the map ─────────────────────────
+    // Every message as a point, replies beneath what they answer, each fork a new column. The
+    // layout depends only on the tree, so it holds still as people move about on it.
+    const SVG = 'http://www.w3.org/2000/svg';
+    const svg = (tag, attrs = {}, cls) => {
+      const e = document.createElementNS(SVG, tag);
+      if (cls) e.setAttribute('class', cls);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+      return e;
+    };
+    function drawMap(peers, path) {
+      const map = $('map');
+      if (nodes.size < 2) { map.hidden = true; map.replaceChildren(); return; }
+      // lay out: depth downwards; a leaf takes the next free column, a parent stands over its first reply
+      const at = new Map(); // place -> { x, y }
+      let cols = 0, deep = 0;
+      const stack = childrenOf(null).map(n => ({ n, y: 0, done: false })).reverse();
+      while (stack.length) {
+        const top = stack[stack.length - 1];
+        const kids = childrenOf(top.n.id);
+        if (!top.done) {
+          top.done = true;
+          if (at.has(top.n.id)) { stack.pop(); continue; } // never twice, whatever the tree claims
+          at.set(top.n.id, { x: -1, y: top.y });
+          deep = Math.max(deep, top.y);
+          for (let i = kids.length - 1; i >= 0; i--) if (!at.has(kids[i].id)) stack.push({ n: kids[i], y: top.y + 1, done: false });
+          continue;
+        }
+        stack.pop();
+        const first = kids.map(k => at.get(k.id)).find(k => k && k.x >= 0 && k.y === top.y + 1);
+        at.get(top.n.id).x = first ? first.x : cols++;
+      }
+      const dy = Math.max(5, Math.min(17, (innerHeight - 190) / Math.max(1, deep)));
+      const dx = Math.max(5, Math.min(17, 180 / Math.max(1, cols)));
+      const X = p => 8 + p.x * dx, Y = p => 8 + p.y * dy;
+      const on = new Set(path.map(n => n.id));
+      const g = svg('svg', { width: 16 + (cols - 1) * dx, height: 16 + deep * dy });
+      const edges = svg('g'), points = svg('g');
+      const standing = new Map(); // place -> people there
+      for (const p of peers) {
+        const spot = p.head && nodes.has(p.head) ? canon(p.head) : null;
+        if (spot) standing.set(spot, [...(standing.get(spot) || []), p]);
+      }
+      for (const [id, p] of at) {
+        const n = nodes.get(id);
+        const up = n.parent ? at.get(canon(n.parent)) : null;
+        if (up) {
+          const mid = Y(up) + dy / 2;
+          edges[on.has(id) ? 'append' : 'prepend'](svg('path', { d: `M${X(up)},${Y(up)} C${X(up)},${mid} ${X(p)},${mid} ${X(p)},${Y(p)}` }, 'edge' + (on.has(id) ? ' on' : '')));
+        }
+        const one = svg('g');
+        const cls = 'pt' + (on.has(id) ? ' on' : '') + (id === head ? ' here' : '');
+        const r = id === head ? 3.6 : 2.6;
+        // a message an AI wrote is a diamond, as an assistant's mark is
+        one.append(isAI(shown(id).author)
+          ? svg('rect', { x: X(p) - r, y: Y(p) - r, width: 2 * r, height: 2 * r, transform: `rotate(45 ${X(p)} ${Y(p)})` }, cls)
+          : svg('circle', { cx: X(p), cy: Y(p), r }, cls));
+        (standing.get(id) || []).forEach((who, i) => {
+          const R = 5.6 + i * 2.2;
+          const ring = who.ai
+            ? svg('rect', { x: X(p) - R * 0.8, y: Y(p) - R * 0.8, width: 1.6 * R, height: 1.6 * R, transform: `rotate(45 ${X(p)} ${Y(p)})` }, 'who')
+            : svg('circle', { cx: X(p), cy: Y(p), r: R }, 'who');
+          ring.style.setProperty('--c', colourOf(who));
+          one.append(ring);
+        });
+        const hit = svg('circle', { cx: X(p), cy: Y(p), r: Math.max(4, Math.min(dx, dy) / 2 + 1) }, 'hit');
+        const title = svg('title');
+        const says = shown(id).content.replace(/\s+/g, ' ');
+        title.textContent = (says.length > 90 ? says.slice(0, 90) + '…' : says) + ((standing.get(id) || []).length ? ' · someone is here' : '');
+        hit.append(title);
+        hit.addEventListener('click', () => walk(id, { scroll: true }));
+        one.append(hit);
+        points.append(one);
+      }
+      g.append(edges, points);
+      map.replaceChildren(g);
+      map.hidden = false;
+    }
+
+    // ───────────────────────── pointers ─────────────────────────
+    // A pointer is told as a place on a message, not on a screen: which message, and how far
+    // across and down it. So it lands on the same words for everyone who has that message
+    // before them, however their window is shaped, and is not shown to those who do not.
+    let sendCursor = null;
+    const cursors = new Map(); // userId -> { el, place, fx, fy, t }
+    const anchorEl = place => place ? [...$('spine').children].find(a => a.dataset.place === place) : document.querySelector('main');
+    let cursorSent = 0, cursorOut = false;
+    function tellCursor(e) {
+      if (!sendCursor || !settings.live || !presence || !others().length) return;
+      const now = performance.now();
+      if (now - cursorSent < 55) return;
+      cursorSent = now;
+      const arts = [...$('spine').children];
+      let best = null, gap = Infinity;
+      for (const a of arts) {
+        const r = a.getBoundingClientRect();
+        const d = e.clientY < r.top ? r.top - e.clientY : e.clientY > r.bottom ? e.clientY - r.bottom : 0;
+        if (d < gap) { gap = d; best = a; }
+      }
+      const box = (best || document.querySelector('main')).getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      cursorOut = true;
+      sendCursor({ place: best ? best.dataset.place : null, fx: (e.clientX - box.left) / box.width, fy: (e.clientY - box.top) / box.height });
+    }
+    function hideCursor() { if (cursorOut && sendCursor) { cursorOut = false; sendCursor({ gone: true }); } }
+    function hearCursor(data, userId) {
+      if (!data || typeof data !== 'object' || userId === me) return;
+      let c = cursors.get(userId);
+      if (data.gone) { c?.el.classList.add('gone'); if (c) c.t = 0; return; }
+      if (typeof data.fx !== 'number' || typeof data.fy !== 'number' || !isFinite(data.fx) || !isFinite(data.fy)) return;
+      if (!c) {
+        if (cursors.size >= 24) return;
+        const elc = el('div', 'cursor gone');
+        elc.innerHTML = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1 1 L12 6 L7 7.5 L5.5 12.5 Z"/></svg>';
+        document.body.append(elc);
+        c = { el: elc };
+        cursors.set(userId, c);
+      }
+      c.place = typeof data.place === 'string' ? data.place : null;
+      c.fx = Math.max(-2, Math.min(3, data.fx));
+      c.fy = Math.max(-4, Math.min(5, data.fy));
+      c.t = Date.now();
+      placeCursor(userId, c);
+    }
+    function placeCursor(id, c) {
+      const anchor = c.t ? anchorEl(c.place && nodes.has(c.place) ? canon(c.place) : c.place) : null;
+      if (!anchor) { c.el.classList.add('gone'); return; }
+      const r = anchor.getBoundingClientRect();
+      c.el.style.setProperty('--c', colourOf({ id }));
+      c.el.style.transform = `translate(${r.left + scrollX + c.fx * r.width}px, ${r.top + scrollY + c.fy * r.height}px)`;
+      c.el.classList.remove('gone');
+    }
+    const placeCursors = () => cursors.forEach((c, id) => placeCursor(id, c));
+    function clearCursors() { cursors.forEach(c => c.el.remove()); cursors.clear(); }
+    // My own pointer carries the same light, in my colour; the arrow is the one I already have.
+    const myGlow = el('div', 'cursor mine gone');
+    document.body.append(myGlow);
+    window.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch') return;
+      myGlow.style.transform = `translate(${e.pageX}px, ${e.pageY}px)`;
+      myGlow.classList.remove('gone');
+    }, { passive: true });
+    const dimMine = () => myGlow.classList.add('gone');
+    document.documentElement.addEventListener('pointerleave', dimMine);
+    window.addEventListener('blur', dimMine);
+    window.addEventListener('pointermove', tellCursor, { passive: true });
+    document.documentElement.addEventListener('pointerleave', hideCursor);
+    window.addEventListener('blur', hideCursor);
+    window.addEventListener('resize', () => { placeCursors(); render(); });
+    setInterval(() => { // a pointer that has been still a while, or whose owner has gone, fades
+      const here = new Set(others().map(p => p.id));
+      cursors.forEach((c, id) => {
+        if (!here.has(id)) { c.el.remove(); cursors.delete(id); }
+        else if (c.t && Date.now() - c.t > 8000) c.el.classList.add('gone');
+      });
+    }, 2000);
     // My assistants standing where I stand; with them, or with an AI of my own, my mark carries the diamond.
     const myAiHere = list => list.filter(a => a.ai && a.of === me && a.head && head && canon(a.head) === canon(head));
     function meMark(withAi = false) {
@@ -1611,6 +1809,8 @@
       const peers = others();
       const path = lineage(head);
       const peerPaths = peers.map(p => ({ p, ids: new Set(lineage(p.head).map(n => n.id)) }));
+      drawMap(peers, path);
+      requestAnimationFrame(placeCursors); // the messages may have moved under them
 
       // The room: who else is here, and a way to step to where they stand.
       const people = $('people');
@@ -1909,7 +2109,8 @@
       cameFrom = null;
       notice = '';
       const old = room;
-      room = presence = sendNodes = sendDraftTo = null;
+      room = presence = sendNodes = sendDraftTo = sendCursor = null;
+      clearCursors();
       netState = 'connecting';
       const oldRealm = realm;
       realm = null;
@@ -1987,7 +2188,7 @@
       store.set('dialogue:side', open ? 'open' : 'closed');
       refreshSide();
     }
-    $('sideNew').href = BASE;
+    $('sideNew').href = $('sideName').href = BASE;
     $('sideBtn').addEventListener('click', () => setSide(!document.body.classList.contains('side-open')));
     window.addEventListener('storage', e => { if (e.key?.startsWith('dialogue:tree:')) refreshSide(); });
     // On a narrow screen the side lies over the page; a click on the page puts it away.
