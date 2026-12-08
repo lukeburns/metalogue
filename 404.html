@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Dialogue</title>
+  <script>
+    // Rooms live at <base>/<room> and <base>/<room>/<person>, and a static host has no files
+    // there. This page is what the host serves instead. It works out where the site's base is,
+    // then hands the room and person to index.html, which puts the address back.
+    (async function () {
+      var segs = location.pathname.split('/').filter(Boolean);
+      if (!segs.length) return;
+      // The base is the deepest folder in which this very file really exists.
+      var depth = 0;
+      for (var i = segs.length - 1; i >= 1; i--) {
+        try {
+          var res = await fetch('/' + segs.slice(0, i).join('/') + '/404.html', { method: 'HEAD' });
+          if (res.ok) { depth = i; break; }
+        } catch (e) {}
+      }
+      var base = '/' + segs.slice(0, depth).map(function (x) { return x + '/'; }).join('');
+      var rest = segs.slice(depth);
+      var query = '?room=' + rest[0] + (rest[1] ? '&at=' + rest[1] : '') + (location.search ? '&' + location.search.slice(1) : '');
+      location.replace(base + query);
+    })();
+  </script>
+</head>
+<body></body>
+</html>

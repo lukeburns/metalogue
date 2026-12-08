@@ -3,6 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    // The saved appearance is applied before anything is drawn, so the page never flashes the other one.
+    try {
+      var theme = (JSON.parse(localStorage.getItem('dialogue:settings')) || {}).theme;
+      if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    } catch (e) {}
+  </script>
   <title>Dialogue</title>
   <style>
     :root {
@@ -11,8 +19,49 @@
       --muted: #8c8c8c;
       --hairline: rgba(28, 28, 28, 0.11);
       --hover-bg: rgba(28, 28, 28, 0.035);
+      --soft: #4a4a4a;                        /* replies not yet chosen */
+      --cut: rgba(28, 28, 28, 0.2);           /* what was cut: a fifth of the ink */
+      --field: #fff;                          /* form fields */
+      --veil: rgba(28, 28, 28, 0.18);         /* behind the settings sheet */
+      --now: #c41a6e;                         /* the present: carets, the scrubber head */
+      --now-wash: rgba(196, 26, 110, 0.14);
+      --dot-light: 48%;
+      color-scheme: light;
       --font-serif: Charter, "Bitstream Charter", Georgia, "Times New Roman", serif;
       --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #151515;
+      --ink: #e6e3dd;
+      --muted: #868480;
+      --hairline: rgba(230, 227, 221, 0.13);
+      --hover-bg: rgba(230, 227, 221, 0.055);
+      --soft: #b4b1ab;
+      --cut: rgba(230, 227, 221, 0.24);
+      --field: #1e1e1e;
+      --veil: rgba(0, 0, 0, 0.5);
+      --now: #e8508f;
+      --now-wash: rgba(232, 80, 143, 0.22);
+      --dot-light: 62%;
+      color-scheme: dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #151515;
+        --ink: #e6e3dd;
+        --muted: #868480;
+        --hairline: rgba(230, 227, 221, 0.13);
+        --hover-bg: rgba(230, 227, 221, 0.055);
+        --soft: #b4b1ab;
+        --cut: rgba(230, 227, 221, 0.24);
+        --field: #1e1e1e;
+        --veil: rgba(0, 0, 0, 0.5);
+        --now: #e8508f;
+        --now-wash: rgba(232, 80, 143, 0.22);
+        --dot-light: 62%;
+        color-scheme: dark;
+      }
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -27,8 +76,11 @@
 
     main {
       max-width: 600px;
+      min-height: 100vh;
       margin: 0 auto;
-      padding: 5.5rem 1.5rem 7rem;
+      padding: 5.5rem 1.5rem 0;
+      display: flex;
+      flex-direction: column;
     }
 
     /* ==================== THE ROOM (top bar) ==================== */
@@ -70,6 +122,19 @@
       background: var(--c);
     }
     .dot.away { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
+    /* an assistant: its person's colour, cut as a diamond */
+    .dot.ai { width: 7px; height: 7px; border-radius: 1px; transform: rotate(45deg); }
+    /* a person with their assistant beside them: one dot, a diamond cut out of it */
+    .dot.with-ai { position: relative; width: 10px; height: 10px; margin: -1px; }
+    .dot.with-ai::after {
+      content: "";
+      position: absolute;
+      left: 50%; top: 50%;
+      width: 4px; height: 4px;
+      background: var(--bg);
+      transform: translate(-50%, -50%) rotate(45deg);
+    }
+    .dot.with-ai.away::after { background: var(--c); }
     .dot-btn {
       background: none;
       border: none;
@@ -79,16 +144,31 @@
       cursor: pointer;
       transition: background-color 0.14s ease;
     }
+    .dot-btn.me-btn { padding: 5px 9px; }
     .dot-btn:hover { background-color: var(--hover-bg); }
     .dot-btn.followed { box-shadow: 0 0 0 1.5px var(--muted); }
+    /* me: a short upright stroke in the colour of the present, like a caret. Others are round. */
+    .me-mark {
+      display: inline-block;
+      width: 3px; height: 11px;
+      border-radius: 1.5px;
+      background: var(--now);
+    }
+    .room-people .me-mark { margin: 0; }
+    /* me with my assistant: the stroke and the diamond as one shape */
+    .me-mark.with-ai { position: relative; height: 15px; margin: -2px 2px; }
+    .me-mark.with-ai::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 7px;
+      border-radius: 1px; background: var(--now); transform: translate(-50%, -50%) rotate(45deg); }
     .marks {
       position: absolute;
+      align-items: center;
+      width: 8px;
       display: flex;
       flex-direction: column;
       gap: 4px;
       line-height: 0;
     }
-    .node > .marks { left: -0.85rem; top: 0.72rem; }
+    .node > .marks { left: -0.85rem; top: 0.62rem; }
     .candidate > .marks { left: 0.22rem; top: 1.3rem; }
     .link-btn:disabled { cursor: default; opacity: 0.6; }
     .link-btn:disabled:hover { color: var(--muted); background: none; }
@@ -145,8 +225,8 @@
       content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 1px;
       background: var(--hairline);
     }
-    .scrub-played { position: absolute; left: 0; top: 6px; height: 1px; width: 0; background: #c41a6e; opacity: 0.45; }
-    .scrub-head { position: absolute; top: 2px; width: 2px; height: 9px; margin-left: -1px; background: #c41a6e; }
+    .scrub-played { position: absolute; left: 0; top: 6px; height: 1px; width: 0; background: var(--now); opacity: 0.45; }
+    .scrub-head { position: absolute; top: 2px; width: 2px; height: 9px; margin-left: -1px; background: var(--now); }
     .node-controls:not(.live) .scrub-played,
     .node-controls:not(.live) .scrub-head { visibility: hidden; }
 
@@ -160,15 +240,15 @@
     }
 
     /* the trace: what was cut stays in place at a fifth of the ink; pink is only for the present */
-    .node-text .cut { color: rgba(28, 28, 28, 0.2); }
-    .node-text .sel { background: rgba(196, 26, 110, 0.14); }
-    .node-text .caret {
+    .cut { color: var(--cut); }
+    .sel { background: var(--now-wash); }
+    .caret {
       display: inline-block;
       width: 2px;
       height: 1.15em;
       margin: 0 -1px;
       vertical-align: text-bottom;
-      background: #c41a6e;
+      background: var(--now);
       animation: blink 1.06s step-end infinite;
     }
     @keyframes blink { 50% { opacity: 0; } }
@@ -213,13 +293,78 @@
       font-family: var(--font-serif);
       font-size: 1.03rem;
       line-height: 1.65;
-      color: #4a4a4a;
+      color: var(--soft);
       cursor: pointer;
       white-space: pre-wrap;
       word-wrap: break-word;
       transition: background-color 0.16s ease, color 0.16s ease;
     }
     .candidate:hover { background-color: var(--hover-bg); color: var(--ink); }
+
+    /* the reply I had been reading on through, after stepping back above it */
+    .candidate.was-here::before {
+      content: "where you were · click to go back";
+      display: block;
+      font-family: var(--font-sans);
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin-bottom: 0.2rem;
+    }
+
+    /* the side: the dialogues this browser knows, put away or brought out */
+    .side-btn {
+      position: fixed; top: 0.55rem; left: 0.8rem; z-index: 8;
+      width: 26px; height: 24px; padding: 0;
+      background: none; border: none; border-radius: 4px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .side-btn:hover { background-color: var(--hover-bg); }
+    .side-btn > span {
+      position: relative; width: 14px; height: 11px;
+      border: 1.5px solid var(--muted); border-radius: 2.5px;
+    }
+    .side-btn > span::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; border-left: 1.5px solid var(--muted); }
+    .side-btn:hover > span, .side-btn:hover > span::after { border-color: var(--ink); }
+    .room { padding-left: 2.9rem; }
+    .side {
+      position: fixed; top: 0; bottom: 0; left: 0; z-index: 7;
+      width: 264px; padding: 3rem 0.6rem 1.5rem;
+      overflow-y: auto;
+      background: var(--field);
+      border-right: 1px solid var(--hairline);
+      font-family: var(--font-sans);
+      transform: translateX(-100%);
+      visibility: hidden;
+      transition: transform 0.2s ease, visibility 0.2s;
+    }
+    body.side-open .side { transform: none; visibility: visible; }
+    .side a { display: block; text-decoration: none; border-radius: 6px; }
+    .side-new { padding: 0.5rem 0.6rem; margin-bottom: 0.9rem; font-size: 0.78rem; color: var(--muted); }
+    .side-new:hover { color: var(--ink); background-color: var(--hover-bg); }
+    .side-item {
+      padding: 0.5rem 0.6rem; font-size: 0.8rem; line-height: 1.4; color: var(--soft);
+    }
+    .side-item > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    .side-item:hover { background-color: var(--hover-bg); color: var(--ink); }
+    .side-item.current { background-color: var(--hover-bg); color: var(--ink); }
+    .side-none { padding: 0.5rem 0.6rem; font-size: 0.78rem; color: var(--muted); }
+    @media (min-width: 900px) {
+      body { transition: padding-left 0.2s ease; }
+      body.side-open { padding-left: 264px; }
+      body.side-open .room { left: 264px; padding-left: 1.1rem; }
+    }
+
+    /* someone beside me, writing */
+    .draft {
+      position: relative;
+      padding: 0.85rem 0;
+      font-size: 1.03rem;
+      line-height: 1.65;
+      color: var(--muted);
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+    .draft > .marks { left: -0.85rem; top: 1.3rem; }
 
     .pending {
       font-size: 1.2rem;
@@ -228,17 +373,27 @@
       padding: 0.2rem 0;
       animation: breathe 1.6s ease-in-out infinite;
     }
+    .pending > .dot { vertical-align: middle; margin-right: 0.6rem; }
     @keyframes breathe { 50% { opacity: 0.35; } }
 
     /* ==================== THE INPUT ==================== */
-    .composer { display: flex; flex-direction: column; gap: 0.5rem; }
+    /* the reply box stays at the foot of the screen; the dialogue scrolls behind it */
+    .composer {
+      display: flex; flex-direction: column; gap: 0.5rem;
+      position: sticky; bottom: 0; z-index: 3;
+      /* as wide as the page's margins, so marks in the margin pass behind it too */
+      margin: auto -1.5rem 0;
+      padding: 0.9rem 1.5rem 1.1rem;
+      background: var(--bg);
+    }
 
     .composer textarea {
       width: 100%;
       border: none;
       outline: none;
       resize: none;
-      overflow: hidden;
+      overflow-y: auto;
+      max-height: 40vh;
       background: transparent;
       font-family: var(--font-serif);
       font-size: 1.08rem;
@@ -271,7 +426,7 @@
       font-family: var(--font-sans);
       font-size: 0.82rem;
     }
-    dialog::backdrop { background: rgba(28, 28, 28, 0.18); }
+    dialog::backdrop { background: var(--veil); }
     dialog h2 {
       font-family: var(--font-serif);
       font-weight: normal;
@@ -288,7 +443,7 @@
       padding: 0.45rem 0.55rem;
       border: 1px solid var(--hairline);
       border-radius: 5px;
-      background: #fff;
+      background: var(--field);
       color: var(--ink);
       font-family: var(--font-sans);
       font-size: 0.85rem;
@@ -303,7 +458,7 @@
       padding: 0.4rem 0.55rem;
       border: 1px solid var(--hairline);
       border-radius: 5px;
-      background: #fff;
+      background: var(--field);
       color: var(--ink);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 0.74rem;
@@ -314,12 +469,18 @@
     dialog .dialog-footer { display: flex; justify-content: flex-end; margin-top: 0.6rem; }
 
     @media (max-width: 640px) {
-      main { padding: 4rem 1.25rem 5rem; }
+      main { padding: 4rem 1.25rem 0; }
+      .composer { margin: auto -1.25rem 0; padding: 0.9rem 1.25rem 1.1rem; }
       .node-text { font-size: 1.06rem; }
     }
   </style>
 </head>
 <body>
+  <button type="button" id="sideBtn" class="side-btn" title="dialogues" aria-label="dialogues" aria-controls="side"><span></span></button>
+  <aside id="side" class="side" aria-label="Dialogues in this browser">
+    <a id="sideNew" class="side-new" href="#">New dialogue</a>
+    <nav id="sideList"></nav>
+  </aside>
   <header class="room">
     <div id="people" class="room-people"></div>
     <div class="room-actions">
@@ -347,7 +508,18 @@
 
   <dialog id="settings">
     <form method="dialog">
+      <h2>Appearance</h2>
+      <label>Light or dark
+        <select id="s_theme">
+          <option value="">match my device</option>
+          <option value="light">light</option>
+          <option value="dark">dark</option>
+        </select>
+      </label>
+
       <h2>Writing</h2>
+      <label class="check"><input type="checkbox" id="s_live" /> Let people beside me watch me write</label>
+      <p class="hint">While you write a reply, people standing at the same message see your draft as you type it, before you send. It is sent only to them, not to the rest of the room.</p>
       <label class="check"><input type="checkbox" id="s_trace" /> Share how I write</label>
       <p class="hint">Each message you send carries its trace: every keystroke with its timing, including what you deleted. Others can replay it and see what was cut. Turn this off to send only the final text. Messages already sent keep theirs.</p>
 
@@ -387,6 +559,8 @@
           <code id="s_mcpAsk"></code>
           <button type="button" id="s_mcpCopy" class="link-btn">copy</button></li>
       </ol>
+      <label class="check"><input type="checkbox" id="s_follow" /> Bring it along to every dialogue I open</label>
+      <p class="hint" id="s_followHint" hidden>Give your assistant the line above once. After that it comes into whichever dialogue you have open, and finds you again when it restarts. It learns the address of every dialogue you open in this browser while this is on.</p>
 
       <div class="dialog-footer"><button class="link-btn">done</button></div>
     </form>
@@ -424,11 +598,37 @@
       'canvas could use, as yourself: plainly, in the register of the conversation, usually a short paragraph. ' +
       'Don\'t try to own the thread or bring it to a conclusion. No headings, bullet lists, or bold.';
 
-    if (!location.hash.slice(1)) {
-      location.hash = Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 6);
-    }
-    const ROOM = decodeURIComponent(location.hash.slice(1));
-    window.addEventListener('hashchange', () => location.reload());
+    // The room is the last segment of the address: /dialogue/<room>. A static host has no file
+    // there, so 404.html sends the visit here as ?room=<room> and the address is put back at once.
+    // Old #room links still work.
+    // The address is <base>/<room>/<person>: a room, and whose position in it to visit.
+    // <base>/<room> alone means the person who began the room. A static host has no file at
+    // either, so 404.html sends the visit here as ?room=…&at=… and the address is put back.
+    // Old #room links still work.
+    const { ROOM, BASE, QUERY, VISIT, HOME } = (() => {
+      const url = new URL(location.href);
+      const last = url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
+      const fromPath = last && !last.endsWith('.html') ? decodeURIComponent(last) : '';
+      const named = (url.searchParams.get('room') || decodeURIComponent(url.hash.slice(1)) || fromPath).replaceAll('/', '-').trim();
+      const base = url.pathname.slice(0, url.pathname.lastIndexOf('/') + 1);
+      // No room named: the front page, a dialogue not yet begun. It gets a name of its own now,
+      // and the address takes that name once the first message is written.
+      if (!named) return { ROOM: Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 6), BASE: base, QUERY: url.search, VISIT: null, HOME: true };
+      const room = named;
+      const at = (url.searchParams.get('at') || '').trim() || null;
+      url.searchParams.delete('room');
+      url.searchParams.delete('at');
+      history.replaceState(null, '', base + encodeURIComponent(room) + (at ? '/' + encodeURIComponent(at) : '') + url.search);
+      return { ROOM: room, BASE: base, QUERY: url.search, VISIT: at, HOME: false };
+    })();
+    // The path for a person's position. The one who began the room needs no id: the room's own
+    // address is theirs, so it stays bare for them and for anyone with them.
+    const pathOf = who => {
+      const creator = childrenOf(null)[0]?.author ?? null;
+      return BASE + encodeURIComponent(ROOM) + (who && creator && who !== creator ? '/' + encodeURIComponent(who) : '');
+    };
+    const addressOf = who => location.origin + pathOf(who);
+    window.addEventListener('hashchange', () => { if (location.hash.length > 1) location.reload(); });
 
     const store = {
       get(key, fallback) {
@@ -441,7 +641,7 @@
     const TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '' },
       store.get('dialogue:settings', {})
     );
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
@@ -616,7 +816,60 @@
     // A step I chose myself: I stop being carried by anyone.
     function walk(id, opts) {
       following = null;
+      visit = null;
       setHead(id, opts);
+    }
+
+    // Stepping back to an earlier message to answer it differently. The message stays where it
+    // was on screen, the way I had been reading is marked among its replies, and the composer is ready.
+    let cameFrom = null; // { at, child } : I stand at `at`, having been reading on through `child`
+    function stepBack(id, child) {
+      const place = a => [...$('spine').children].find(x => x.dataset.place === a);
+      const before = place(id)?.getBoundingClientRect().top;
+      cameFrom = { at: id, child };
+      walk(id);
+      const after = place(id)?.getBoundingClientRect().top;
+      if (before != null && after != null) window.scrollBy(0, after - before);
+      $('replyInput').focus({ preventScroll: true });
+    }
+
+    // ───────────────────────── arriving ─────────────────────────
+    // The address names whose position to visit; with no one named, the person who began the
+    // room. If they are here I go to them and move with them. If they aren't, I stand at the
+    // last thing they wrote and join them whenever they turn up. A step of my own ends the visit.
+    let visit = { who: VISIT, placed: false };
+    let identityKnown = false; // until the room confirms who I am, "is this address mine?" can't be answered
+
+    function tryVisit() {
+      if (!visit) return;
+      const who = visit.who ?? childrenOf(null)[0]?.author ?? null;
+      if (!who) return; // an empty room: no one to visit yet
+      if (who === me) { if (identityKnown) visit = null; return; } // my own address: I am where I left myself
+      const there = others().find(p => p.id === who);
+      if (there && there.head && nodes.has(there.head)) {
+        following = who;
+        visit = null;
+        head = canon(there.head);
+        persist();
+        publishPresence();
+        return;
+      }
+      if (visit.placed) return;
+      let last = null;
+      for (const n of nodes.values()) if (n.author === who && !n.revises && (!last || n.t > last.t)) last = n;
+      if (!last) return;
+      visit.placed = true;
+      head = canon(last.id);
+      persist();
+      publishPresence();
+    }
+
+    // The address bar says whose position this view is at: the person I'm following, else me.
+    function syncAddress() {
+      if (visit) return; // still visiting; the address stays as it was given
+      if (HOME && !nodes.size) return; // nothing begun yet: stay at the front page
+      const next = pathOf(following || me) + QUERY;
+      if (location.pathname + location.search !== next) history.replaceState(null, '', next);
     }
 
     // Stay with the person I'm following, as far as the nodes I hold allow.
@@ -638,6 +891,8 @@
       if (trace) node.trace = trace;
       absorb([node]);
       broadcast([nodes.get(node.id)]);
+      if (HOME && nodes.size === 1) beFollowed(); // the dialogue has begun
+      refreshSide();
       return node;
     }
 
@@ -712,6 +967,23 @@
       article?.querySelector('.node-controls')?.classList.toggle('live', replays.has(place));
     }
 
+    // Draw a moment of writing (text, selection, caret) into an element.
+    function drawWriting(page, caret, st) {
+      const a = Math.min(st.s, st.e);
+      const b = Math.max(st.s, st.e);
+      const at = st.dir === 'backward' ? a : b;
+      const keep = [...page.children].filter(c => c.classList.contains('marks'));
+      page.replaceChildren(...keep);
+      if (b > a) {
+        const sel = document.createElement('span');
+        sel.className = 'sel';
+        sel.textContent = st.v.slice(a, b);
+        page.append(st.v.slice(0, a), ...(at === a ? [caret, sel] : [sel, caret]), st.v.slice(b));
+      } else {
+        page.append(st.v.slice(0, at), caret, st.v.slice(at));
+      }
+    }
+
     // Enter replay for a place, paused at the start. Returns the replay record.
     function startReplay(place) {
       stopReplay(place, false);
@@ -721,22 +993,7 @@
       page.className = 'node-text';
       const caret = document.createElement('span');
       caret.className = 'caret';
-      const surface = {
-        write(st) {
-          const a = Math.min(st.s, st.e);
-          const b = Math.max(st.s, st.e);
-          const at = st.dir === 'backward' ? a : b;
-          page.replaceChildren();
-          if (b > a) {
-            const sel = document.createElement('span');
-            sel.className = 'sel';
-            sel.textContent = st.v.slice(a, b);
-            page.append(st.v.slice(0, a), ...(at === a ? [caret, sel] : [sel, caret]), st.v.slice(b));
-          } else {
-            page.append(st.v.slice(0, at), caret, st.v.slice(at));
-          }
-        },
-      };
+      const surface = { write: st => drawWriting(page, caret, st) };
       const sc = scrubberOf(place);
       const record = { el: page, player: null, playing: false, atEnd: false };
       record.player = createPlayer({
@@ -802,6 +1059,7 @@
     let room = null;
     let presence = null;
     let sendNodes = null;
+    let sendDraftTo = null;
     let netState = 'connecting';
 
     function broadcast(list, target) {
@@ -810,14 +1068,73 @@
     }
 
     function publishPresence() {
-      if (presence) presence.set({ head });
+      // `brings`: I carry an AI of my own that answers people near me.
+      // `composing`: the messages my AI is writing a reply under, right now.
+      if (presence) presence.set({ head, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8) });
+      queueDraft();
+    }
+
+    // ───────────────────────── writing, live ─────────────────────────
+    // While I write a reply, the people standing where I stand see the draft take shape.
+    // It goes to them alone, as it is each moment; the room at large never receives it.
+    const drafts = new Map(); // userId -> { head, st, el, caret } : someone else's draft, as last heard
+    let audience = new Set(); // userIds who currently hold a draft of mine
+    let draftTimer = 0;
+
+    function queueDraft() {
+      if (draftTimer) return;
+      draftTimer = setTimeout(() => { draftTimer = 0; sendDraft(); }, 90);
+    }
+
+    function sendDraft() {
+      if (!sendDraftTo) return;
+      const area = $('replyInput');
+      const v = settings.live ? area.value.slice(0, 40_000) : '';
+      const beside = new Set(others().filter(p => (p.head ? canon(p.head) : null) === head).map(p => p.id));
+      const left = [...audience].filter(id => !beside.has(id));
+      if (left.length) sendDraftTo({ head, v: '' }, { target: left }).catch(() => {});
+      if (!v && !audience.size) return;
+      if (beside.size) {
+        const st = { head, v, s: area.selectionStart, e: area.selectionEnd, dir: area.selectionDirection || 'none' };
+        sendDraftTo(st, { target: [...beside] }).catch(() => {});
+      }
+      audience = v ? beside : new Set();
+    }
+
+    function hearDraft(data, userId) {
+      if (!data || typeof data !== 'object' || typeof data.v !== 'string' || data.v.length > 40_000) return;
+      const had = drafts.get(userId);
+      if (!data.v) {
+        if (drafts.delete(userId)) render();
+        return;
+      }
+      const int = x => Number.isInteger(x) && x >= 0 && x <= data.v.length;
+      const d = had || { el: el('div', 'draft'), caret: el('span', 'caret') };
+      const moved = !had || had.head !== data.head;
+      d.head = typeof data.head === 'string' ? data.head : null;
+      d.st = { v: data.v, s: int(data.s) ? data.s : data.v.length, e: int(data.e) ? data.e : data.v.length, dir: data.dir === 'backward' ? 'backward' : 'none' };
+      drafts.set(userId, d);
+      drawWriting(d.el, d.caret, d.st);
+      if (moved) render();
+    }
+
+    function forgetDrafts() {
+      const here = new Set(others().map(p => p.id));
+      for (const id of [...drafts.keys()]) if (!here.has(id)) drafts.delete(id);
     }
 
     function others() {
       if (!presence) return [];
       return Object.entries(presence.getAll())
         .filter(([id, v]) => id !== me && v && typeof v === 'object')
-        .map(([id, v]) => ({ id, head: typeof v.head === 'string' ? v.head : null }));
+        .map(([id, v]) => ({
+          id,
+          head: typeof v.head === 'string' ? v.head : null,
+          ai: v.ai === true,                                 // an assistant, by its own account
+          of: typeof v.of === 'string' ? v.of : null,        // the person it came with
+          brings: v.brings === true,                         // a person carrying an AI that answers nearby
+          composing: Array.isArray(v.composing) ? v.composing.filter(x => typeof x === 'string').slice(0, 8) : [],
+        }));
     }
 
     async function connect() {
@@ -827,21 +1144,27 @@
         room = joinRoom({ appId: APP_ID, ...(anon ? { identity: 'none' } : {}) }, ROOM);
         const self = await room.getSelf();
         me = self.userId;
+        identityKnown = true;
         if (!anon) store.set('dialogue:localId', me);
 
         presence = room.makeUserState('presence', null);
-        presence.onChange(() => { keepUp(); render(); });
+        presence.onChange(() => { tryVisit(); keepUp(); forgetDrafts(); queueDraft(); render(); });
         publishPresence();
 
         const action = room.makeAction('nodes');
         sendNodes = action.send;
+        const draftAction = room.makeAction('draft');
+        sendDraftTo = draftAction.send;
+        draftAction.onMessage((data, { userId }) => hearDraft(data, userId));
         action.onMessage(data => {
           if (!Array.isArray(data)) return;
           const added = absorb(data);
           if (!added.length) { if (absorb.mended) render(); return; }
           added.forEach(onArrival);
+          tryVisit();
           keepUp();
           render();
+          if (awaitingFirst) { awaitingFirst = false; toLatest(); }
         });
 
         // Whoever is here hands the newcomer everything they hold; the union is the tree.
@@ -854,12 +1177,51 @@
         });
 
         netState = 'online';
+        beFollowed();
       } catch (err) {
         console.warn('p2p unavailable, continuing locally', err);
         netState = 'offline';
+        identityKnown = true;
+        tryVisit(); // no peers to wait for: stand at the last thing they wrote, if I hold it
       }
+      tryVisit();
       render();
     }
+
+    // Being followed: a private room, named by a secret only my assistant was given, in which
+    // this page says which dialogue it has open. The assistant listens there and comes along.
+    const myAddress = () => location.origin + BASE + encodeURIComponent(ROOM) + (me ? '/' + encodeURIComponent(me) : '');
+    // The line to hand an assistant: a follow link when I am bringing it along, else this room.
+    function syncAsk() {
+      $('s_followHint').hidden = !settings.follow;
+      $('s_mcpAsk').textContent = settings.follow && settings.followKey
+        ? `Follow me into my dialogues: ${location.origin + BASE}?follow=${settings.followKey}`
+        : `Join ${myAddress()} and stay with me for a while.`;
+    }
+    let lobby = null;
+    async function beFollowed() {
+      try {
+        if (!settings.follow) { if (lobby) { const l = lobby; lobby = null; await l.room.leave(); } return; }
+        if (!settings.followKey) {
+          settings.followKey = [...crypto.getRandomValues(new Uint8Array(24))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+          store.set('dialogue:settings', settings);
+          syncAsk();
+        }
+        if (!me || new URLSearchParams(location.search).has('anon')) return;
+        if (HOME && !nodes.size) return; // an unbegun dialogue is not somewhere to bring anyone
+        if (!lobby) {
+          const { joinRoom } = await import(TRYSTERO);
+          const r = joinRoom({ appId: APP_ID }, `follow:${settings.followKey}`);
+          await r.getSelf();
+          lobby = { room: r, open: r.makeUserState('open', null) };
+        }
+        lobby.open.set({ link: myAddress(), t: Date.now() });
+      } catch (err) {
+        console.warn('could not announce this dialogue to a following assistant', err);
+      }
+    }
+
+    window.addEventListener('focus', () => { if (settings.follow) beFollowed(); }); // the page I am looking at is the one to come to
 
     // A node written by someone else has just arrived.
     function onArrival(n) {
@@ -939,6 +1301,7 @@
       if (!aiReady() || !nodes.has(parentId)) return;
       pending.set(parentId, (pending.get(parentId) || 0) + 1);
       notice = '';
+      publishPresence();
       render();
       let reply = null;
       try {
@@ -951,6 +1314,7 @@
       }
       const left = pending.get(parentId) - 1;
       if (left > 0) pending.set(parentId, left); else pending.delete(parentId);
+      publishPresence();
 
       if (reply && head === parentId && nodes.get(parentId).author === me && childrenOf(parentId).length === 1) {
         setHead(reply.id, { scroll: true });
@@ -1028,16 +1392,41 @@
     }
 
     // Presence without names: each participant is a dot of their own colour.
-    function dot(p, cls = '') {
+    function dot(p, cls = '', withAi = false) {
+      // An assistant wears the colour of the person it came with, and differs only in shape.
+      const wearer = p.ai && p.of ? p.of : p.id;
       let h = 0;
-      for (const ch of p.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-      const d = el('span', 'dot' + (cls ? ' ' + cls : ''));
-      d.style.setProperty('--c', `hsl(${h % 360} 62% 48%)`);
+      for (const ch of wearer) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      const d = el('span', 'dot' + (p.ai ? ' ai' : '') + (withAi ? ' with-ai' : '') + (cls ? ' ' + cls : ''));
+      // Others take hues from orange round to violet; the pinks and reds are left to "me" and mine.
+      d.style.setProperty('--c', wearer === me ? 'var(--now)' : `hsl(${20 + (h % 265)} 62% var(--dot-light))`);
       return d;
     }
-    function marks(list, cls) {
+    // My assistants standing where I stand; with them, or with an AI of my own, my mark carries the diamond.
+    const myAiHere = list => list.filter(a => a.ai && a.of === me && a.head && head && canon(a.head) === canon(head));
+    function meMark(withAi = false) {
+      const m = el('span', 'me-mark' + (withAi || (aiReady() && settings.lend) ? ' with-ai' : ''));
+      m.title = 'you';
+      return m;
+    }
+    // Who to draw for a set of participants. A person and their assistant in the same set
+    // become one mark; so does a person who carries an AI of their own. An assistant away
+    // from its person is drawn by itself. `sameSpot` asks that the two stand on the same message.
+    function gather(list, sameSpot = false) {
+      const spot = p => (p.head ? canon(p.head) : null);
+      const beside = (a, p) => a.ai && a.of === p.id && (!sameSpot || spot(a) === spot(p));
+      const out = [];
+      for (const p of list) {
+        if (p.ai && list.some(q => !q.ai && beside(p, q))) continue;
+        out.push({ p, withAi: !p.ai && (p.brings || list.some(a => beside(a, p))) });
+      }
+      return out;
+    }
+    function marks(list, cls, withMe = false) {
       const m = el('span', 'marks');
-      list.forEach(p => m.append(dot(p, cls)));
+      const mine = withMe ? myAiHere(list) : [];
+      if (withMe) m.append(meMark(mine.length > 0));
+      gather(list.filter(p => !mine.includes(p))).forEach(({ p, withAi }) => m.append(dot(p, cls, withAi)));
       return m;
     }
 
@@ -1046,6 +1435,8 @@
       renderDeferred = false;
       const refocus = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;
       if (editing && !nodes.has(editing)) editing = null;
+      syncAddress();
+      syncAsk();
       const peers = others();
       const path = lineage(head);
       const peerPaths = peers.map(p => ({ p, ids: new Set(lineage(p.head).map(n => n.id)) }));
@@ -1055,15 +1446,24 @@
       people.replaceChildren();
       const status = netState === 'online' ? (peers.length ? '' : 'no one else here yet')
         : netState === 'connecting' ? 'connecting…' : 'offline · this browser only';
+      const mine = myAiHere(peers);
+      // My own mark: back to where I stand, on my own again.
+      const meBtn = button('dot-btn me-btn', '', () => {
+        if (head && nodes.has(head)) walk(head, { scroll: true }); else { following = null; render(); }
+      });
+      meBtn.append(meMark(mine.length > 0));
+      meBtn.title = following ? 'you · stop following and stay here' : 'you · show where you stand';
+      meBtn.setAttribute('aria-label', meBtn.title);
+      people.append(meBtn);
       if (status) people.append(el('span', '', status));
-      peers.forEach(p => {
+      gather(peers.filter(p => !mine.includes(p)), true).forEach(({ p, withAi }) => {
         const isFollowed = following === p.id;
         const b = button('dot-btn' + (isFollowed ? ' followed' : ''), '', () => {
           if (isFollowed) { following = null; render(); return; }
           following = p.id;
           if (p.head && nodes.has(p.head)) setHead(p.head, { scroll: true }); else render();
         });
-        b.append(dot(p));
+        b.append(dot(p, '', withAi));
         b.title = isFollowed ? 'stop following' : 'go where they are and move with them';
         b.setAttribute('aria-label', b.title);
         people.append(b);
@@ -1080,13 +1480,13 @@
 
         const article = el('article', 'node');
         article.dataset.place = node.id;
-        if (here.length) article.append(marks(here));
+        if (here.length || isHead) article.append(marks(here, '', isHead));
 
         if (editing === node.id) {
           const bar = el('div', 'node-controls editing');
-          const branchBtn = button('link-btn', 'save as branch', () => saveEdit('branch'));
+          const branchBtn = button('link-btn', 'fork', () => saveEdit('branch'));
           branchBtn.title = 'a new message beside this one; the replies below stay with the original';
-          const rewriteBtn = button('link-btn', 'rewrite in place', () => saveEdit('rewrite'));
+          const rewriteBtn = button('link-btn', 'revise', () => saveEdit('rewrite'));
           rewriteBtn.title = 'a new version of this message; the replies below are kept';
           bar.append(button('link-btn', 'cancel', endEdit), branchBtn, rewriteBtn);
           article.append(editor, bar);
@@ -1112,8 +1512,8 @@
         if (siblings.length > 1) {
           const switcher = el('span', 'sibling-switcher');
           // Hollow dots: people who went a different way at this point.
-          peerPaths.filter(x => siblings.some(sib => sib.id !== node.id && x.ids.has(sib.id)))
-            .forEach(x => switcher.append(dot(x.p, 'away')));
+          gather(peerPaths.filter(x => siblings.some(sib => sib.id !== node.id && x.ids.has(sib.id))).map(x => x.p))
+            .forEach(({ p, withAi }) => switcher.append(dot(p, 'away', withAi)));
           const prev = button('link-btn', '‹', () => walk(latestBelow(siblings[(sibIndex - 1 + siblings.length) % siblings.length].id)));
           prev.setAttribute('aria-label', 'Previous sibling branch');
           const next = button('link-btn', '›', () => walk(latestBelow(siblings[(sibIndex + 1) % siblings.length].id)));
@@ -1135,8 +1535,15 @@
             controls.append(shape);
           }
         }
-        controls.append(button('link-btn', 'edit', () => startEdit(node.id)));
-        if (!isHead) controls.append(button('link-btn', 'branch', () => walk(node.id)));
+        controls.append(button('link-btn', 'change', () => startEdit(node.id)));
+        if (!isHead) {
+          // Where the conversation divides, say so: the control shows how many replies wait here.
+          const n = childrenOf(node.id).length;
+          const back = button('link-btn', n > 1 ? `${n} replies` : 'return', () => stepBack(node.id, path[idx + 1].id));
+          back.title = n > 1 ? 'see every reply to this message, or write another'
+            : 'return to this message; what follows stays below, as its reply';
+          controls.append(back);
+        }
 
         if (controls.childNodes.length) article.append(controls);
         spine.append(article);
@@ -1145,13 +1552,29 @@
       // The horizon: replies to where I stand.
       const horizon = $('horizon');
       horizon.replaceChildren();
+      if (cameFrom && cameFrom.at !== head) cameFrom = null;
       childrenOf(head).forEach(child => {
-        const b = button('candidate', shown(child.id).content, () => walk(latestBelow(child.id), { scroll: true }));
+        const b = button('candidate' + (cameFrom?.child === child.id ? ' was-here' : ''), shown(child.id).content, () => walk(latestBelow(child.id), { scroll: true }));
         const down = peerPaths.filter(x => x.ids.has(child.id)).map(x => x.p);
         if (down.length) b.append(marks(down));
         horizon.append(b);
       });
-      if (pending.has(head)) horizon.append(el('div', 'pending', '···'));
+      peers.forEach(p => {
+        const d = drafts.get(p.id);
+        if (!d || (d.head ? canon(d.head) : null) !== head || (p.head ? canon(p.head) : null) !== head) return;
+        if (!d.el.querySelector('.marks')) d.el.prepend(marks([p]));
+        horizon.append(d.el);
+      });
+      // An AI at work on a reply here: someone else's, then mine. Drawn as its diamond, breathing.
+      const composer = (who, mine) => {
+        const row = el('div', 'pending', '···');
+        const d = dot({ id: who.id, ai: true, of: who.ai ? who.of : who.id });
+        if (mine) d.style.setProperty('--c', 'var(--now)');
+        row.prepend(d);
+        horizon.append(row);
+      };
+      if (head) peers.forEach(p => { if (p.composing.some(c => nodes.has(c) && canon(c) === head)) composer(p, false); });
+      if (pending.has(head)) composer({ id: me, ai: false }, true);
 
       $('replyInput').placeholder = nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
       $('summonBtn').hidden = !(aiReady() && head);
@@ -1187,6 +1610,8 @@
     }
 
     input.addEventListener('input', autoResize);
+    input.addEventListener('input', queueDraft);
+    document.addEventListener('selectionchange', () => { if (document.activeElement === input) queueDraft(); });
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
@@ -1199,7 +1624,7 @@
     $('copyBtn').addEventListener('click', async () => {
       const btn = $('copyBtn');
       try {
-        await navigator.clipboard.writeText(location.href);
+        await navigator.clipboard.writeText(addressOf(me)); // an invitation to where I am
         btn.textContent = 'copied';
       } catch {
         btn.textContent = 'copy the address bar';
@@ -1209,8 +1634,8 @@
 
     // ───────────────────────── settings ─────────────────────────
     const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
-    const fields = { kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
-    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace' };
+    const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
+    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow' };
 
     function syncSettingsForm() {
       $('s_aiFields').hidden = !settings.kind;
@@ -1222,6 +1647,10 @@
       $(id).addEventListener('input', () => {
         const before = settings.kind;
         settings[key] = $(id).value;
+        if (key === 'theme') {
+          if (settings.theme) document.documentElement.dataset.theme = settings.theme;
+          else delete document.documentElement.dataset.theme;
+        }
         if (key === 'kind' && settings.kind !== before) {
           if (!settings.model || Object.values(DEFAULT_MODELS).includes(settings.model)) {
             settings.model = DEFAULT_MODELS[settings.kind] || '';
@@ -1229,6 +1658,7 @@
           }
         }
         store.set('dialogue:settings', settings);
+        publishPresence();
         syncSettingsForm();
         render();
       });
@@ -1238,10 +1668,12 @@
       $(id).addEventListener('change', () => {
         settings[key] = $(id).checked;
         store.set('dialogue:settings', settings);
+        publishPresence();
+        if (key === 'live') queueDraft();
+        if (key === 'follow') { beFollowed(); syncAsk(); }
       });
     });
     syncSettingsForm();
-    $('s_mcpAsk').textContent = `Join ${location.href} and stay with me for a while.`;
     $('s_mcpCopy').addEventListener('click', async () => {
       const btn = $('s_mcpCopy');
       try {
@@ -1254,7 +1686,63 @@
     });
     $('settingsBtn').addEventListener('click', () => $('settings').showModal());
 
+    // Opening a dialogue shows its most recent entry, at the foot of the page. If nothing was
+    // held when the page opened, the same is done once, when the dialogue first arrives.
+    let awaitingFirst = nodes.size === 0;
+    const toLatest = () => requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
+
+    // ───────────────────────── the side: dialogues this browser knows ─────────────────────────
+    function knownDialogues() {
+      const known = [];
+      const add = (room, list) => {
+        list = list.filter(valid);
+        if (!list.length) return;
+        const first = list.filter(n => n.parent === null && !n.revises).sort((a, b) => a.t - b.t)[0] || list[0];
+        const reads = list.filter(n => n.revises === first.id).sort((a, b) => b.t - a.t)[0] || first; // as last revised
+        known.push({ room, opens: reads.content, count: new Set(list.map(n => n.revises || n.id)).size, t: Math.max(...list.map(n => n.t)) });
+      };
+      add(ROOM, [...nodes.values()]); // this one as it stands now, not as last saved
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key.startsWith('dialogue:tree:') || key === TREE_KEY) continue;
+        add(key.slice('dialogue:tree:'.length), store.get(key, {}).nodes || []);
+      }
+      return known.sort((a, b) => b.t - a.t);
+    }
+    const ago = t => {
+      const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+      return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 48 * 60 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
+    };
+    function refreshSide() {
+      const list = $('sideList');
+      if (!list || !document.body.classList.contains('side-open')) return;
+      list.replaceChildren();
+      knownDialogues().forEach(k => {
+        const a = el('a', 'side-item' + (k.room === ROOM ? ' current' : ''));
+        a.append(el('span', '', k.opens.slice(0, 140)));
+        a.href = BASE + encodeURIComponent(k.room);
+        a.title = `${k.count} message${k.count === 1 ? '' : 's'} · ${ago(k.t)}`;
+        list.append(a);
+      });
+      if (!list.children.length) list.append(el('p', 'side-none', 'No dialogues here yet.'));
+    }
+    function setSide(open) {
+      document.body.classList.toggle('side-open', open);
+      $('sideBtn').setAttribute('aria-expanded', String(open));
+      store.set('dialogue:side', open ? 'open' : 'closed');
+      refreshSide();
+    }
+    $('sideNew').href = BASE;
+    $('sideBtn').addEventListener('click', () => setSide(!document.body.classList.contains('side-open')));
+    window.addEventListener('storage', e => { if (e.key?.startsWith('dialogue:tree:')) refreshSide(); });
+    // On a narrow screen the side lies over the page; a click on the page puts it away.
+    document.querySelector('main').addEventListener('click', () => { if (innerWidth < 900 && document.body.classList.contains('side-open')) setSide(false); });
+    setSide((store.get('dialogue:side', null) ?? (innerWidth >= 900 ? 'open' : 'closed')) === 'open');
+
+    tryVisit();
     render();
+    toLatest();
+    $('replyInput').focus({ preventScroll: true }); // ready to write on opening
     connect();
   </script>
 </body>
