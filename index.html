@@ -604,6 +604,11 @@
     .file-foot { display: flex; gap: 1rem; font-size: 0.78rem; }
     article.node.write-folded { display: none; }
     .file-foot:empty { display: none; }
+    .stage-wire { flex: 0 0 32%; overflow: auto; border-top: 1px solid var(--muted); padding: 0.4rem 0.8rem; font: 0.72rem/1.5 ui-monospace, Menlo, monospace; }
+    .stage-wire[hidden] { display: none; }
+    .wire-head { display: flex; gap: 0.7rem; align-items: baseline; font-family: inherit; color: var(--muted); position: sticky; top: -0.4rem; background: var(--bg, Canvas); padding-bottom: 0.2rem; }
+    .wire-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wire-line.in { color: var(--muted); }
     .page-card .page-open { font: inherit; padding: 0.35rem 0.7rem; border: 1px solid var(--muted); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
     .page-card .page-open.on { border-color: var(--now); color: var(--now); }
     .page-card .page-size { color: var(--muted); font-size: 0.74rem; }
@@ -824,10 +829,11 @@
 
   <div id="tasks" class="tasks" hidden></div>
   <aside id="stage" class="stage" hidden>
-    <div class="stage-bar"><button type="button" id="stagePrev" class="link-btn" title="the files before this write">‹</button><span id="stageTitle"></span><button type="button" id="stageNext" class="link-btn" title="the files after the next write">›</button><span class="stage-gap"></span><button type="button" id="stageView" class="link-btn" title="index.html: the page running, or its source">source</button><button type="button" id="stageReload" class="link-btn" title="load the page again from the start">refresh</button><button type="button" id="stageShut" class="link-btn">close</button></div>
+    <div class="stage-bar"><button type="button" id="stagePrev" class="link-btn" title="the files before this write">‹</button><span id="stageTitle"></span><button type="button" id="stageNext" class="link-btn" title="the files after the next write">›</button><span class="stage-gap"></span><button type="button" id="stageWireBtn" class="link-btn" title="what this page is joined to, and what is passing">wire</button><button type="button" id="stageView" class="link-btn" title="index.html: the page running, or its source">source</button><button type="button" id="stageReload" class="link-btn" title="load the page again from the start">refresh</button><button type="button" id="stageShut" class="link-btn">close</button></div>
     <div id="stageTabs" class="stage-tabs"></div>
     <pre id="stageSource" class="stage-source" hidden></pre>
     <iframe id="stageFrame" sandbox="allow-scripts allow-modals allow-forms" title="a page written in this dialogue"></iframe>
+    <div id="stageWire" class="stage-wire" hidden></div>
   </aside>
 
   <div id="asker" class="finder" hidden>
@@ -930,6 +936,7 @@
     import { ScopedVfs } from './vendor/ix/scoped-vfs.js';
     import { LogVfs } from './vendor/ix/log-vfs.js';
     import { Kernel } from './vendor/ix/kernel.js';
+    import { portProgram, connectGuest } from './vendor/ix/port.js';
 
     // ───────────────────────── the tree ─────────────────────────
     // Append-only set of immutable nodes: { id, parent, content, author, t, revises?, trace? }
@@ -2767,19 +2774,17 @@
     // The page as it is run: index.html, with the files it names beside it put in where it names them.
     // (The frame is sealed and has no address to fetch them from, so this is all the serving there is.)
     // A page is served from its files: what index.html names among them is put in its place
-    // (a stylesheet, a script, a picture, a link), and a fetch for one of them from the page's own
-    // script is answered with it. Anything else goes to the network as it would anywhere.
+    // (a stylesheet, a script, a picture, a link). A fetch for one of them from the page's own
+    // script is answered out of its filesystem grant (see GUEST). Anything else goes to the network as it would anywhere.
     const TYPES = { html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json', txt: 'text/plain', svg: 'image/svg+xml', md: 'text/markdown' };
     function servedFiles(files, first = '') {
       const safe = body => body.replace(/<\/(script|style)/gi, '<\\/$1');
       const url = name => `data:${TYPES[name.split('.').pop()] || 'text/plain'};charset=utf-8,` + encodeURIComponent(files.get(name));
-      const answer = '<script>(()=>{const F=' + JSON.stringify(Object.fromEntries(files)).replace(/</g, '\\u003c') + ',T=' + JSON.stringify(TYPES)
-        + ',f=window.fetch;window.fetch=(u,o)=>{const n=String(u&&u.url||u).replace(/^\\.?\\//,"");return Object.hasOwn(F,n)?Promise.resolve(new Response(F[n],{headers:{"content-type":T[n.split(".").pop()]||"text/plain"}})):f(u,o)}})()<\/script>';
       return (files.get('index.html') || '')
         .replace(/<link\b[^>]*\bhref=["']?\.?\/?([\w.-]+)["']?[^>]*>/gi, (all, name) => files.has(name) ? '<style>\n' + safe(files.get(name)) + '\n</style>' : all)
         .replace(/<script\b[^>]*\bsrc=["']?\.?\/?([\w.-]+)["']?[^>]*>(\s*<\/script>)?/gi, (all, name) => files.has(name) ? '<script>\n' + safe(files.get(name)) + '\n<\/script>' : all) // (a script tag left open is closed: a small model forgets)
         .replace(/\b(src|href)=(["'])\.?\/?([\w-]+\.\w+)\2/gi, (all, attr, q, name) => files.has(name) && name !== 'index.html' ? `${attr}=${q}${url(name)}${q}` : all)
-        .replace(/^(\s*<!doctype[^>]*>)?/i, m => (m || '') + first + (files.size > 1 ? answer : ''));
+        .replace(/^(\s*<!doctype[^>]*>)?/i, m => (m || '') + first);
     }
     // The files at a place in the dialogue are every write above it on its line, one after
     // another: a log (a LogVfs) whose events are those messages. So the files as they stood at
@@ -2799,7 +2804,7 @@
     // Running a page to see whether it works: loaded out of sight in a sealed frame, with a few
     // lines put in ahead of it that listen for what goes wrong and, once it has settled, say what
     // is there. What comes back is what a person would notice at a glance.
-    function runPage(files) {
+    function runPage(files, fs) {
       const token = crypto.randomUUID(), here = location.origin;
       const probe = `<script>(()=>{const out=[],say=m=>{m=String(m).slice(0,200);if(!out.includes(m))out.push(m)};`
         + `addEventListener('error',e=>{if(!e.target||e.target===window)say('script error: '+e.message+(e.lineno?' (line '+e.lineno+')':''));else{const u=String(e.target.src||e.target.href||'');say(u.startsWith(${JSON.stringify(here)})?'index.html names a file that does not exist: '+u.split('/').pop():'failed to load: '+(u||e.target.tagName))}},true);`
@@ -2811,11 +2816,12 @@
         const frame = document.createElement('iframe');
         frame.setAttribute('sandbox', 'allow-scripts');
         frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;height:600px;border:0;opacity:0;pointer-events:none';
-        const end = r => { clearTimeout(late); removeEventListener('message', hear); frame.remove(); done(r); };
+        const end = r => { clearTimeout(late); removeEventListener('message', hear); unhost(); frame.remove(); done(r); };
         const hear = e => { if (e.source === frame.contentWindow && e.data && e.data.T === token) end(e.data); };
         const late = setTimeout(() => end({ errors: ['the page did not finish loading within 6 seconds'], text: '', elements: 0, controls: 0, animations: 0 }), 6000);
         addEventListener('message', hear);
-        frame.srcdoc = servedFiles(files, probe + ROOM_ALONE);
+        const unhost = hostFrame(frame, () => readOnly(fs), wireAlone); // (the same process as when it runs for me, wired to no one)
+        frame.srcdoc = servedFiles(files, probe + GUEST);
         document.body.append(frame);
       });
     }
@@ -2824,7 +2830,7 @@
     // saw to its output, and exits 0 if nothing went wrong.
     const checker = async io => {
       const files = new Map(io.fs.readDir('/').map(name => [name, io.fs.readFile(name)]));
-      const r = await runPage(files), index = files.get('index.html') || '';
+      const r = await runPage(files, io.fs), index = files.get('index.html') || '';
       // (two things a browser lets pass in silence are read off the file itself: a file named and not there, and a script tag never closed)
       for (const m of index.matchAll(/<(?:link|script|img)\b[^>]*\b(?:href|src)=["']?\.?\/?([\w-]+\.\w+)["'\s>]/gi)) {
         const e = 'index.html names a file that does not exist: ' + m[1];
@@ -2975,21 +2981,49 @@
       unhear();
       return { text, wrote, lost: wrote && !filesNow().has('index.html') };
     }
-    // A page shared by the people who have it open. A page runs sealed, and of the room it is
-    // handed two things and no more: a channel to the same page running for the others here,
-    // and who they are. Not the dialogue, not anyone's key, and not their names in the room
-    // either: each person is known to a page by a name made for that page alone.
+    // A running page is a process (in @spoon/ix's sense), and a real one: it runs sealed in its
+    // frame, and the one thing that crosses into it is a message port carrying what the kernel
+    // handed it. Its filesystem is its grant: the page's own files, to read. Its output and input
+    // are joined to whatever the host joins them to. It has no other way to ask for anything of
+    // the dialogue, so what a page may reach is decided here, by what it is wired to, and nowhere else.
     //
-    // It is put together as three processes (in @spoon/ix's sense), each holding only its
-    // streams: the page, as far as it speaks; a limit on how much and how fast; and the room's
-    // end, which sends to the others and hears them. What the page may reach is what its
-    // streams are joined to, so to narrow it is to put something between, and to take it back is to end one.
-    const ROOM_SHIM = `<script>(()=>{const H={message:[],members:[]};let me=null,members=[];`
-      + `addEventListener('message',e=>{const m=e.data;if(e.source!==parent||!m||m.R!==1)return;if(m.t==='members'){me=m.me;members=m.members;H.members.forEach(f=>f(members.slice()))}else if(m.t==='msg')H.message.forEach(f=>f(m.d,m.from))});`
-      + `window.room={get me(){return me},get members(){return members.slice()},send:d=>parent.postMessage({R:1,send:d},'*'),on:(k,f)=>{(H[k]||(H[k]=[])).push(f);if(k==='members'&&me)f(members.slice())}};`
-      + `parent.postMessage({R:1,hello:1},'*')})()<\/script>`;
-    // (when a page is only being run to see whether it works, it is alone in its room)
-    const ROOM_ALONE = `<script>window.room={me:'you',members:['you'],send(){},on(k,f){if(k==='members')f(['you'])}}<\/script>`;
+    // In the frame (GUEST): ix's own guest half, and on top of it the two things a page's script
+    // sees. `room`, to be shared by those who have the page open: room.send(data), room.on('message',
+    // (data, from) => …), room.me, room.members. And fetch, which for one of the page's own files
+    // reads it through the grant.
+    const GUEST = `<script>(()=>{const connectGuest=${connectGuest.toString()};`
+      + `let up;const io=new Promise(r=>{up=r});addEventListener('message',e=>{if(e.source===parent&&e.data&&e.data.ix==='port'&&e.ports[0])up(connectGuest(e.ports[0]))});parent.postMessage({ix:'hello'},'*');`
+      + `const H={message:[],members:[]};let me=null,members=[];io.then(async io=>{for(let m;(m=await io.stdin.read())!==null;){if(m.t==='members'){me=m.me;members=m.members;H.members.forEach(f=>f(members.slice()))}else if(m.t==='msg')H.message.forEach(f=>f(m.d,m.from))}});`
+      + `window.room={get me(){return me},get members(){return members.slice()},send:d=>{io.then(io=>io.stdout.write({d}))},on:(k,f)=>{(H[k]||(H[k]=[])).push(f);if(k==='members'&&me)f(members.slice())}};`
+      + `const T=${JSON.stringify(TYPES)},f=window.fetch;window.fetch=(u,o)=>{const n=typeof u==='string'?u.replace(/^\\.?\\//,''):'';return /^[\\w.-]+$/.test(n)?io.then(io=>io.fs.readFile(n)).then(b=>new Response(b,{headers:{'content-type':T[n.split('.').pop()]||'text/plain'}}),()=>f(u,o)):f(u,o)};`
+      + `})()<\/script>`;
+    // The host's half: a frame that says hello (each time it loads) is given a fresh port and
+    // spawned as a process with the grant of the moment, wired as `wire` says. Returns the way to end it.
+    const hosts = new Map(); // frame -> what to do when it says hello
+    addEventListener('message', e => { if (e.data && e.data.ix === 'hello') for (const [frame, boot] of hosts) if (e.source === frame.contentWindow) boot(); });
+    function hostFrame(frame, grant, wire) {
+      let program = null;
+      hosts.set(frame, () => {
+        program?.close(0);
+        const { port1, port2 } = new MessageChannel(), kernel = new Kernel(null);
+        program = portProgram(port1);
+        wire(kernel, kernel.spawn(program, { fs: grant() }));
+        kernel.start();
+        frame.contentWindow.postMessage({ ix: 'port' }, '*', [port2]);
+      });
+      return () => { hosts.delete(frame); program?.close(0); program = null; };
+    }
+    const put = (pipe, m) => { try { pipe.write(m); } catch {} }; // (a word for a process that has ended goes nowhere)
+    const readOnly = fs => ({ readFile: p => fs.readFile(p), readDir: d => fs.readDir(d) });
+    // Wired alone: a page being run only to see whether it works. Its room has one person in it and what it sends goes nowhere.
+    const wireAlone = (kernel, page) => {
+      const end = kernel.spawn(async io => { put(io.stdout, { t: 'members', me: 'you', members: ['you'] }); for (let m; (m = await io.stdin.read()) !== null;); return 0; }, { fs: null });
+      kernel.connect(page, end); kernel.connect(end, page);
+    };
+    // Wired to the room: page → tap → limit → the room's end → tap → page. The taps are what the
+    // "wire" view shows; the limit drops what is too much or too fast; the end is where it meets
+    // the others, and is the one place that knows who they are. Each person is known to a page by
+    // a name made for that page alone, never by their name in the room.
     const pageEars = new Map(); // a page (by its first write) -> { hear, tell }: the room's end of it, while it runs here
     const aliases = new Map();
     function aliasFor(k) {
@@ -3004,25 +3038,19 @@
       try { if (JSON.stringify(data.d).length > 16_000) return; } catch { return; }
       pageEars.get(data.k)?.hear({ from: userId, d: data.d });
     }
-    function pageRoom(k, frame) {
-      const kernel = new Kernel(null);
-      let close;
-      const closed = new Promise(r => { close = r; });
-      const put = (pipe, m) => { try { pipe.write(m); } catch {} }; // (a word for a process that has ended goes nowhere)
-      const page = kernel.spawn(async io => {
-        const hear = e => { if (e.source !== frame.contentWindow || !e.data || e.data.R !== 1) return; put(io.stdout, e.data.hello ? { hello: true } : { d: e.data.send }); };
-        addEventListener('message', hear);
-        (async () => { for (let m; (m = await io.stdin.read()) !== null;) frame.contentWindow?.postMessage({ R: 1, ...m }, '*'); })();
-        await closed;
-        removeEventListener('message', hear);
-        return 0;
-      }, { fs: null });
+    let wireMode = 'room'; // where the page's words go: to the room, back to itself (to try it alone), or nowhere
+    const wireLog = []; // what has passed the taps, lately
+    const tap = (kernel, dir) => kernel.spawn(async io => {
+      for (let m; (m = await io.stdin.read()) !== null;) { wireLog.push({ dir, m }); if (wireLog.length > 60) wireLog.shift(); drawWire(); put(io.stdout, m); }
+      return 0;
+    }, { fs: null });
+    const wireRoom = k => (kernel, page) => {
       const limit = kernel.spawn(async io => {
         let n = 0, since = Date.now();
         for (let m; (m = await io.stdin.read()) !== null;) {
           if (Date.now() - since > 1000) { n = 0; since = Date.now(); }
           let size; try { size = JSON.stringify(m).length; } catch { continue; }
-          if (m.hello || (++n <= 30 && size <= 16_000)) put(io.stdout, m); // (thirty a second, sixteen thousand characters each; the rest are dropped)
+          if (++n <= 30 && size <= 16_000) put(io.stdout, m); // (thirty a second, sixteen thousand characters each; the rest are dropped)
         }
         return 0;
       }, { fs: null });
@@ -3033,23 +3061,41 @@
           const names = await Promise.all([me, ...others().filter(p => !p.ai).map(p => p.id)].map(alias)), word = names.join();
           if (word !== said) { said = word; put(io.stdout, { t: 'members', me: names[0], members: names }); }
         };
-        pageEars.set(k, { hear: async ({ from, d }) => put(io.stdout, { t: 'msg', from: await alias(from), d }), tell });
+        const mine = { hear: async ({ from, d }) => { if (wireMode === 'room') put(io.stdout, { t: 'msg', from: await alias(from), d }); }, tell };
+        pageEars.set(k, mine);
+        await tell();
         for (let m; (m = await io.stdin.read()) !== null;) {
-          if (m.hello) { said = null; await tell(); }
-          else if (sendPage) sendPage({ k, d: m.d }).catch(() => {});
+          if (wireMode === 'room') { if (sendPage) sendPage({ k, d: m.d }).catch(() => {}); }
+          else if (wireMode === 'echo') put(io.stdout, { t: 'msg', from: await alias(me), d: m.d });
         }
-        pageEars.delete(k);
+        if (pageEars.get(k) === mine) pageEars.delete(k);
         return 0;
       }, { fs: null });
-      kernel.connect(page, limit); kernel.connect(limit, end); kernel.connect(end, page);
-      kernel.start();
-      return { key: k, stop: close };
+      const out = tap(kernel, 'out'), back = tap(kernel, 'in');
+      kernel.connect(page, out); kernel.connect(out, limit); kernel.connect(limit, end); kernel.connect(end, back); kernel.connect(back, page);
+    };
+    // The wire, shown: what the page is joined to, with a switch on it, and what is passing.
+    let stageWire = false, wireDue = false;
+    function drawWire() {
+      if (wireDue) return;
+      wireDue = true;
+      requestAnimationFrame(() => {
+        wireDue = false;
+        const pane = $('stageWire');
+        if (pane.hidden) return;
+        const head = el('div', 'wire-head');
+        head.append(el('span', '', 'page → limit → '), ...['room', 'echo', 'off'].map(mode => button('link-btn' + (wireMode === mode ? ' now' : ''), mode, () => { wireMode = mode; drawWire(); })));
+        const short = v => { let t; try { t = JSON.stringify(v); } catch { t = String(v); } return t.length > 110 ? t.slice(0, 110) + '…' : t; };
+        const lines = wireLog.slice(-40).map(({ dir, m }) => el('div', 'wire-line ' + dir, dir === 'out' ? '→ ' + short(m.d) : m.t === 'members' ? `← ${m.members.length} here, you are ${m.me}` : `← ${m.from}: ${short(m.d)}`));
+        pane.replaceChildren(head, ...lines);
+        pane.scrollTop = pane.scrollHeight;
+      });
     }
-    let pageProc = null; // the page running at the right, as those processes
-    function runRoom(k, frame) {
-      if (pageProc && pageProc.key === k) { pageEars.get(k)?.tell(); return; } // (still it: only told if who is here has changed)
-      pageProc?.stop();
-      pageProc = k ? pageRoom(k, frame) : null;
+    let stageHost = null, stageGrant = null; // the page running at the right, as a process: { key, stop }; and the files it is granted
+    function hostStage(k, frame) {
+      if (stageHost && stageHost.key === k) { pageEars.get(k)?.tell(); return; } // (still it: only told if who is here has changed)
+      stageHost?.stop();
+      stageHost = k ? { key: k, stop: hostFrame(frame, () => stageGrant, wireRoom(k)) } : null;
     }
     let stageV = null, stageTab = 'index.html', stageSrc = false; // the write the panel stands at (null: the last on my line), the file shown there, and whether index.html is shown as its source and not running
     function drawStage() {
@@ -3057,9 +3103,10 @@
       if (!v) staged = false;
       st.hidden = !staged;
       document.body.classList.toggle('staging', staged);
-      if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } stageV = null; runRoom(null); if (stageSaid) publishPresence(); return; }
+      if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } stageV = null; hostStage(null); if (stageSaid) publishPresence(); return; }
       const fs = pageFs(steps), i = steps.indexOf(v);
-      const files = filesOf(fs.log.asOf(fs.marks.get(v.id)));
+      const view = fs.log.asOf(fs.marks.get(v.id)), files = filesOf(view);
+      stageGrant = new ScopedVfs(readOnly(view), 'page');
       const changed = new Set(fs.log.log().filter(e => e.meta.node === v.id).map(e => e.path.slice(6)));
       $('stageTitle').textContent = `write ${i + 1} of ${steps.length}` + (i < steps.length - 1 ? ' · earlier on this line' : '');
       $('stagePrev').disabled = i === 0; $('stageNext').disabled = i === steps.length - 1;
@@ -3081,9 +3128,12 @@
       }
       const key = v.id + ':' + shown(v.id).id;
       if (!following) stageLed = false;
-      runRoom(files.has('index.html') ? steps[0].id : null, frame);
+      hostStage(files.has('index.html') ? steps[0].id : null, frame);
+      $('stageWireBtn').hidden = frame.hidden; $('stageWireBtn').classList.toggle('now', stageWire);
+      $('stageWire').hidden = !stageWire || frame.hidden;
+      drawWire();
       if (stageWord() !== (stageSaid || '')) publishPresence();
-      if (st.dataset.v !== key) { st.dataset.v = key; frame.srcdoc = files.has('index.html') ? servedFiles(files, ROOM_SHIM) : '<p style="font:14px system-ui;color:#777;padding:1rem">No index.html yet, so there is nothing to run.</p>'; } // (only a change of what is there runs it again)
+      if (st.dataset.v !== key) { st.dataset.v = key; frame.srcdoc = files.has('index.html') ? servedFiles(files, GUEST) : '<p style="font:14px system-ui;color:#777;padding:1rem">No index.html yet, so there is nothing to run.</p>'; } // (only a change of what is there runs it again)
     }
     async function summon(parentId, beside = null) {
       if (!aiReady() || !nodes.has(parentId)) return;
@@ -3112,7 +3162,7 @@
           const text = writeOf(name, body).slice(0, 40_000);
           reply = !reply && from ? append(from.parent, text, myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {})
             : append(under, text, myAI(), settings.xRoom ? { seen: [] } : {});
-          under = reply.id; staged = true; stageV = null;
+          under = reply.id; staged = true; stageV = null; stageTab = 'index.html'; stageSrc = false; // (the page, running, once there is one)
           render();
         };
         const acted = settings.kind === 'nano' ? await act(parentId, show, commit, halt.signal).finally(() => { writingNow.delete(parentId); shareWriting(parentId); }) : null;
@@ -4720,6 +4770,7 @@
       render();
     });
     $('stageView').addEventListener('click', () => { stageSrc = !stageSrc; render(); });
+    $('stageWireBtn').addEventListener('click', () => { stageWire = !stageWire; render(); });
     $('pageBtn').addEventListener('click', () => { staged = !staged; stageV = null; stageTab = 'index.html'; stageSrc = false; render(); });
     $('stageReload').addEventListener('click', () => { const f = $('stageFrame'), d = f.srcdoc; f.srcdoc = ''; requestAnimationFrame(() => { f.srcdoc = d; }); });
     $('summonBtn').addEventListener('click', () => slot ? summon(upOf(slot.from), slot.from) : summon(head));
