@@ -863,10 +863,8 @@
       </div>
 
       <h2>Experiments</h2>
-      <p class="hint">Things being tried. Each can be switched off.</p>
-      <label class="check"><input type="checkbox" id="x_home" /> On retiring a branch, go back to the branch I was in before it (or, failing that, the leftmost one still open)</label>
-      <label class="check"><input type="checkbox" id="x_head" /> Pin the opening words of the branch I am reading at the top, once its first message has scrolled away</label>
-      <label class="check"><input type="checkbox" id="x_bars" /> On the map a message is a short upright bar, and a rewritten one is a bar for each version, side by side, its column widened to hold them</label>
+      <p class="hint">Being tried. It can be switched off.</p>
+      <label class="check"><input type="checkbox" id="x_ask" /> Ask my assistant with Cmd+P: a request sent to it alone, signed, and kept out of the dialogue; it answers the same way, and may offer a place to go</label>
 
       <div class="dialog-footer"><button class="link-btn">done</button></div>
     </form>
@@ -967,7 +965,7 @@
     );
     // No longer experiments: these are how the page works, and are on whatever was once chosen.
     // (The switches are still read through the code; they have left Settings.)
-    for (const k of ['xMap', 'xBeside', 'xRoom', 'xQuote', 'xNav', 'xAltMap', 'xSelect', 'xAuthor', 'xFind', 'xAsk']) settings[k] = true;
+    for (const k of ['xMap', 'xBeside', 'xRoom', 'xQuote', 'xNav', 'xAltMap', 'xSelect', 'xAuthor', 'xFind', 'xHome', 'xHead', 'xBars']) settings[k] = true;
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
 
     const nodes = new Map();
@@ -4166,7 +4164,7 @@
     // ───────────────────────── settings ─────────────────────────
     const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
     const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
-    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xBars: 'x_bars', xHead: 'x_head', xHome: 'x_home' };
+    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xAsk: 'x_ask' };
 
     function syncSettingsForm() {
       $('s_aiFields').hidden = !settings.kind;
