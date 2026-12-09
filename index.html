@@ -2884,8 +2884,9 @@
       + '{"do":"say","text":"..."} answers the last message and ENDS your turn: after it you can do nothing more. A few sentences at most. Never use it to announce what you are about to do. If asked to build or change something, read and write first, and say only afterwards, in the past tense.\n'
       + '{"do":"read","id":"ab12cd"} shows one message in full. Use {"do":"read","path":"index.html"} to read one file of the page.\n'
       + '{"do":"write","path":"index.html","content":"the whole file"} writes one file of the page.\n'
-      + 'A page can be shared live by everyone who has it open: in its script, room.send(data) sends any JSON to the others, room.on("message", (data, from) => {...}) hears what they send, and room.me and room.members are ids. A page is index.html, with its styles and scripts inside it unless it has grown large; the files that exist are listed for you each turn, and there are no others. To change a file, read it first, then write the whole file again. Keep files short.';
-    const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['say', 'read', 'write'] }, text: { type: 'string' }, id: { type: 'string' }, path: { type: 'string' }, content: { type: 'string' } }, required: ['do'] };
+      + '{"do":"run","cmd":"grep -n click script.js"} runs a small program on the files. There are: ls, cat, head, tail, wc, grep, sed, and sub, which changes one place in a file: sub script.js "old text" "new text". They can be joined: grep -n color style.css | head -5.\n'
+      + 'A page can be shared live by everyone who has it open: in its script, room.send(data) sends any JSON to the others, room.on("message", (data, from) => {...}) hears what they send, and room.me and room.members are ids. A page is index.html, with its styles and scripts inside it unless it has grown large; the files that exist are listed for you each turn, and there are no others. To change a small part of a file, find it with grep and change it with sub; write a whole file only to make it or to change most of it. Keep files short.';
+    const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['say', 'read', 'write', 'run'] }, text: { type: 'string' }, cmd: { type: 'string' }, id: { type: 'string' }, path: { type: 'string' }, content: { type: 'string' } }, required: ['do'] };
     const stepIn = text => { try { const a = text.indexOf('{'), b = text.lastIndexOf('}'); const o = JSON.parse(text.slice(a, b + 1)); return o && typeof o.do === 'string' ? o : null; } catch { return null; } };
     const NAME = /^[\w-]+\.(html|css|js|json|txt|svg|md)$/;
     // What it is writing, for watching: the words of an answer or the file being written, read out of the unfinished JSON.
@@ -2895,6 +2896,45 @@
       try { return JSON.parse('"' + m[2].replace(/\\u[0-9a-fA-F]{0,3}$|\\$/, '') + '"'); } catch { return m[2]; }
     }
     // (`commit`: called with the page as it stands each time a write changes it, and the place it is a new version of, if any.)
+    // A command, run: each stage a program in a worker of its own (tools.js), behind a port, as a
+    // process holding the grant and its streams and nothing else, the stages joined by pipes.
+    // (cmd: programs and their arguments, quoted as in a shell, with | between stages.)
+    function stagesOf(cmd) {
+      const stages = [[]];
+      let cur = '', has = false, q = null;
+      const flush = () => { if (has || cur) stages[stages.length - 1].push(cur); cur = ''; has = false; };
+      for (let i = 0; i < cmd.length; i++) {
+        const c = cmd[i];
+        if (q) { if (c === q) q = null; else if (c === '\\' && q === '"' && (cmd[i + 1] === '"' || cmd[i + 1] === '\\')) cur += cmd[++i]; else cur += c; }
+        else if (c === '"' || c === "'") { q = c; has = true; }
+        else if (c === '\\' && i + 1 < cmd.length) { cur += cmd[++i]; has = true; }
+        else if (/\s/.test(c)) flush();
+        else if (c === '|') { flush(); stages.push([]); }
+        else cur += c;
+      }
+      flush();
+      if (q) throw new Error('a quote is not closed');
+      if (stages.some(s => !s.length)) throw new Error('there is nothing to run on one side of a |');
+      return stages;
+    }
+    async function runCommand(cmd, grant) {
+      const stages = stagesOf(String(cmd)), kernel = new Kernel(null), made = [];
+      for (const argv of stages) {
+        const { port1, port2 } = new MessageChannel(), program = portProgram(port1);
+        const worker = new Worker(new URL('./tools.js', import.meta.url), { type: 'module' });
+        worker.postMessage({ port: port2, argv }, [port2]);
+        made.push({ worker, program, proc: kernel.spawn(program, { fs: grant }) });
+      }
+      for (let i = 0; i + 1 < made.length; i++) kernel.connect(made[i].proc, made[i + 1].proc);
+      kernel.start();
+      const late = setTimeout(() => made.forEach(m => m.program.close(124)), 5000); // (five seconds, and it is ended)
+      const drain = async pipe => { let t = ''; for (let c; (c = await pipe.read()) !== null;) t += typeof c === 'string' ? c : JSON.stringify(c); return t; };
+      const [said, errs, codes] = await Promise.all([drain(made[made.length - 1].proc.stdout), Promise.all(made.map(m => drain(m.proc.stderr))), Promise.all(made.map(m => m.proc.wait()))]);
+      clearTimeout(late);
+      made.forEach(m => m.worker.terminate());
+      const code = codes[codes.length - 1];
+      return { code, said, errs: errs.join('') + (codes.includes(124) ? 'it took more than five seconds and was ended\n' : '') };
+    }
     // What a check asks for next. (A file that is named and not there yet is not a mistake to undo: it is the next thing to write.)
     function nextFor(check) {
       if (check.ok) return '';
@@ -2928,6 +2968,19 @@
         + '\n\nAnswer the last message.' }];
       const did = [];
       let wrote = false, nudges = 0, text = '';
+      // After the files have changed: the page is run, there and then, and it is told what came of
+      // it (a small model is helped more by seeing than by being told to take care).
+      const changedNow = async () => {
+        wrote = true;
+        let back = 'Files: ' + listing() + '.';
+        if (!filesNow().has('index.html')) return back + ' There is no index.html yet, so there is no page to run. Write index.html.';
+        onShow([...did.map(d => '· ' + d), 'running it…'].join('\n'));
+        const check = await runCheck(grant);
+        did.push(check.ok ? 'ran it: no errors' : 'ran it: found problems');
+        const next = nextFor(check);
+        owing = check.ok ? '' : check.said + '\n' + next;
+        return back + '\n' + check.said + '\n' + (check.ok ? 'If the page now does what was asked, say in one sentence what you did. Otherwise go on.' : next);
+      };
       for (let i = 0; i < 12 && !signal?.aborted; i++) {
         let raw;
         try { raw = await complete(messages, t => onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n')), ACT_SYSTEM, { constraint: STEP, whole: true, signal }); }
@@ -2963,19 +3016,20 @@
         } else if (step.do === 'write') {
           if (!NAME.test(step.path || '') || typeof step.content !== 'string') back = 'Error: a file needs a plain name such as index.html, style.css or app.js, and its whole content.';
           else {
-            grant.writeFile(step.path, step.content); wrote = true; did.push('wrote ' + step.path);
-            back = 'Written. Files: ' + listing() + '.';
-            // (and it is run, there and then, and told what came of it: a small model is helped more by seeing than by being told to take care)
-            if (filesNow().has('index.html')) {
-              onShow([...did.map(d => '· ' + d), 'running it…'].join('\n'));
-              const check = await runCheck(grant);
-              did.push(check.ok ? 'ran it: no errors' : 'ran it: found problems');
-              const next = nextFor(check);
-              owing = check.ok ? '' : check.said + '\n' + next;
-              back += '\n' + check.said + '\n' + (check.ok ? 'If the page now does what was asked, say in one sentence what you did. Otherwise write again.' : next);
-            } else back += ' There is no index.html yet, so there is no page to run. Write index.html.';
+            grant.writeFile(step.path, step.content); did.push('wrote ' + step.path);
+            back = 'Written. ' + await changedNow();
           }
-        } else back = 'Error: do must be say, read or write.';
+        } else if (step.do === 'run') {
+          // (a program, or several joined, on the files: to look without reading everything, and to change a place without writing everything)
+          const before = log.length;
+          did.push('ran ' + clip(String(step.cmd || ''), 60));
+          onShow(did.map(d => '· ' + d).join('\n'));
+          try {
+            const r = await runCommand(step.cmd || '', grant), t = (r.said + r.errs).trim();
+            back = (t ? (t.length > 2000 ? t.slice(0, 2000) + '\n… (cut: ask for less, with head or grep)' : t) : r.code ? '(nothing, and it ended with ' + r.code + ')' : '(done, with nothing to show)');
+          } catch (e) { back = 'Error: ' + e.message + '. A command is a program and what it works on, such as: grep -n click script.js'; }
+          if (log.length > before) back += '\n' + await changedNow();
+        } else back = 'Error: do must be say, read, write or run.';
         messages.push({ role: 'user', content: back });
       }
       unhear();
