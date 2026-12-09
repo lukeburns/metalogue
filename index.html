@@ -306,13 +306,14 @@
     .marks {
       position: absolute;
       align-items: center;
-      width: 8px;
+      width: 9px;
       display: flex;
       flex-direction: column;
       gap: 4px;
       line-height: 0;
     }
-    .node > .marks { left: -0.85rem; top: 0.62rem; }
+    /* (who stands at a message: out to the left of the rule that says whose it is, and of the shape at that rule's head) */
+    .node > .marks { left: -2.15rem; top: 0.62rem; }
     .candidate > .marks { left: 0.22rem; top: 1.3rem; }
     .link-btn:disabled { cursor: default; opacity: 0.6; }
     .link-btn:disabled:hover { color: var(--muted); background: none; }
