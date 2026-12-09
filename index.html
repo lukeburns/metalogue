@@ -977,6 +977,7 @@
 
     const nodes = new Map();
     const chosen = new Map(); // place -> the version I prefer to see there
+    let theirRead = null; // while following: place -> the version the person I follow is reading there, where it is not the newest
     const visiting = new Map(); // place -> the version a fixed link I opened shows there; for this visit, over my own choices and not in place of them
     let ix = null; // derived view of the tree, rebuilt after it grows
     let head = null;
@@ -1258,7 +1259,10 @@
       // wrote myself, if I have written one; otherwise the newest. Anyone may rewrite any message,
       // so a rewrite by someone else does not replace my own words in front of me: it is offered.
       const list = versionsOf(place);
-      // (Before any of that, for a visit: the version a fixed link I opened says was being read.)
+      // (Before any of that: while I move with someone, I read what they read, their versions and
+      // not mine, and my own choices wait untouched for when I stop. And for a visit: the version
+      // a fixed link I opened says was being read.)
+      if (following && theirRead) return list.find(n => n.id === theirRead.get(place)) || list[list.length - 1];
       return list.find(n => n.id === visiting.get(place)) || list.find(n => n.id === chosen.get(place)) || list.findLast(n => n.author === me) || list[list.length - 1];
     }
 
@@ -1704,6 +1708,14 @@
       publishPresence();
     }
 
+    // What I am reading, told to the room with where I stand, so that someone who moves with me
+    // sees what I see: the places on my line where I am not reading the newest, each with its version.
+    function readPairs() {
+      const at = cursor ?? head;
+      if (at === null) return '';
+      return lineage(at).filter(n => { const v = versionsOf(n.id); return v.length > 1 && shown(n.id) !== v[v.length - 1]; })
+        .slice(-12).map(n => n.id.slice(0, 12) + '-' + shown(n.id).id.slice(0, 12)).join('_');
+    }
     // Two kinds of address. The moving kind names a message and nothing else: the thread above
     // it reads as it now stands, for whoever opens it. The fixed kind names a message and a
     // state: one more id, an event `as` of which everything above is read, meaning each place
@@ -1759,14 +1771,25 @@
 
     // Stay with the person I'm following, as far as the nodes I hold allow.
     function keepUp() {
-      if (!following) return;
+      if (!following) { theirRead = null; return; }
       const p = others().find(o => o.id === following);
-      if (!p) { following = null; return; }
-      if (p.head && nodes.has(p.head) && canon(p.head) !== head) {
-        head = canon(p.head);
+      if (!p) { following = null; theirRead = null; return; }
+      // their versions, where they are not the newest
+      theirRead = new Map();
+      for (const pair of p.read ? p.read.split('_') : []) {
+        const [a, b] = pair.split('-'), place = a && [...nodes.keys()].find(k => k.startsWith(a)), version = place && b && versionsOf(canon(place)).find(n => n.id.startsWith(b));
+        if (version) theirRead.set(canon(place), version.id);
+      }
+      let moved = false;
+      if (p.head && nodes.has(p.head) && canon(p.head) !== head) { head = canon(p.head); moved = true; }
+      // ...and the message on that line they are reading, not only its end
+      const c = p.at && nodes.has(p.at) && canon(p.at) !== head && lineage(head).some(n => n.id === canon(p.at)) ? canon(p.at) : null;
+      const read = c !== cursor;
+      if (read) cursor = c;
+      if (moved || read) {
         persist();
         publishPresence();
-        requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
+        requestAnimationFrame(() => (c ? articleOf(c)?.scrollIntoView({ block: 'start', behavior: 'smooth' }) : moved ? window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }) : null));
       }
     }
 
@@ -2111,7 +2134,7 @@
     function publishPresence() {
       // `brings`: I carry an AI of my own that answers people near me.
       // `composing`: the messages my AI is writing a reply under, right now.
-      if (presence) presence.set({ ...(nostr && binds.get(nostr.pubkey) ? { bind: binds.get(nostr.pubkey).ev } : {}), head, at: slot ? upOf(slot.from) ?? undefined : cursor && cursor !== head ? cursor : undefined, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8) });
+      if (presence) presence.set({ ...(nostr && binds.get(nostr.pubkey) ? { bind: binds.get(nostr.pubkey).ev } : {}), head, at: slot ? upOf(slot.from) ?? undefined : cursor && cursor !== head ? cursor : undefined, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8), read: readPairs() || undefined });
       queueDraft();
     }
 
@@ -2191,6 +2214,7 @@
           proof: typeof v.proof === 'string' && v.proof.length === 64 ? v.proof : null, // its proof that it holds an invitation's secret (see keepVouches)
           brings: v.brings === true,                         // a person carrying an AI that answers nearby
           composing: Array.isArray(v.composing) ? v.composing.filter(x => typeof x === 'string').slice(0, 8) : [],
+          read: typeof v.read === 'string' && v.read.length <= 400 ? v.read : '',   // where they are not reading the newest (see readPairs)
         }));
     }
 
@@ -2636,10 +2660,12 @@
     function choose(place, versionId) {
       stopReplay(place, false);
       visiting.delete(place); // (a choice of my own, made now, comes before what a link showed)
+      if (following) { following = null; theirRead = null; } // (choosing a version is a step of my own: I stop being carried)
       chosen.set(place, versionId);
       // (if the version now read gathers the message I was reading into itself, I am reading it instead)
       if (cursor !== null && (shown(place)?.folds || []).some(f => canon(f) === cursor)) cursor = place === head ? null : place;
       persist();
+      publishPresence(); // (what I read is told with where I stand)
       render();
     }
 
