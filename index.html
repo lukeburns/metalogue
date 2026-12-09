@@ -643,10 +643,15 @@
     #appendBtn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     body.fresh .composer { padding-bottom: 1rem; }
     /* on a dialogue not yet begun: where it will be kept */
-    .keep-row { display: none; }
+    .keep-row { display: none; position: relative; }
     body.fresh .keep-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
-    .keep-row select { appearance: none; background: none; border: none; padding: 0.1rem 0.2rem; font-family: var(--font-sans); font-size: 0.78rem; color: var(--muted); cursor: pointer; text-align: right; }
-    .keep-row select:hover, .keep-row select:focus { color: var(--ink); outline: none; }
+    .keep-row > .link-btn { font-size: 0.78rem; }
+    .keep-panel { position: absolute; top: 100%; right: 0; z-index: 5; width: min(24rem, 86vw); margin-top: 0.4rem; padding: 0.8rem 0.9rem; background: var(--field); border: 1px solid var(--hairline); border-radius: 6px; font-family: var(--font-sans); font-size: 0.8rem; text-align: left; }
+    .keep-panel .hint { margin: 0 0 0.6rem; }
+    .keep-panel label { display: flex; align-items: baseline; gap: 0.45rem; padding: 0.12rem 0; cursor: pointer; }
+    .keep-panel label .state { margin-left: auto; color: var(--soft); font-size: 0.72rem; }
+    .keep-panel label .state.bad { color: var(--now); }
+    .keep-panel input[type="text"] { width: 100%; margin-top: 0.5rem; padding: 0.3rem 0.4rem; background: none; border: 1px solid var(--hairline); border-radius: 4px; font: inherit; color: var(--ink); }
     body.fresh .composer-footer { display: none; }
 
     /* ==================== SETTINGS ==================== */
@@ -745,8 +750,13 @@
       <div id="retiredBar" class="retired-bar" hidden></div>
       <div id="carryBar" class="retired-bar" hidden></div>
       <textarea id="replyInput" rows="1" placeholder="Reply..."></textarea>
-      <div id="keepRow" class="keep-row" title="where this dialogue will live">
-        <select id="keepSel" aria-label="Where this dialogue is kept"></select>
+      <div id="keepRow" class="keep-row">
+        <button type="button" id="keepBtn" class="link-btn" title="where this dialogue will live" aria-expanded="false"></button>
+        <div id="keepPanel" class="keep-panel" hidden>
+          <p class="hint">A dialogue lives in the browsers of those in it. Tick a relay and it is also kept there, encrypted under its address, so it can be read and written when no one else is around. The relay sees how much is kept, not what or whose.</p>
+          <div id="keepList"></div>
+          <input type="text" id="keepAdd" placeholder="add a relay: wss://…" spellcheck="false" autocomplete="off" />
+        </div>
       </div>
       <div class="composer-footer">
         <span id="notice" class="notice"></span>
@@ -836,9 +846,6 @@
       <label class="check"><input type="checkbox" id="x_nav" /> Move through the tree with the arrow keys; the lines beside mine are shown faded, left and right of where they leave (in place of the switcher, the stubs and the columns)</label>
       <label class="check"><input type="checkbox" id="x_author" /> Show whose each message is, in a colour worked out from their key: a rule down its left edge, and its point on the map</label>
       <label class="check"><input type="checkbox" id="x_select" /> Select a run of messages (Shift with up and down, or Shift with a click), and move it: carry it to another message and place it there as a branch</label>
-      <label>My relays: Nostr relays a dialogue can be kept on while no one is in it (addresses, wss://…, separated by spaces). Whether a dialogue is kept there is chosen where it is begun, under the box. What a relay is given is encrypted under the dialogue's address.
-        <input type="text" id="s_relays" placeholder="none" />
-      </label>
       <label class="check"><input type="checkbox" id="x_home" /> On retiring a branch, go to the leftmost branch still open</label>
       <label class="check"><input type="checkbox" id="x_ask" /> Ask my assistant with Cmd+P: a request sent to it alone, signed, and kept out of the dialogue; it answers the same way, and may offer a place to go</label>
       <label class="check"><input type="checkbox" id="x_find" /> Find with Cmd+L (or Cmd+K): type to narrow to the branches and messages holding those words, lit on the map; Enter goes there</label>
@@ -941,7 +948,7 @@
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keep: 'none', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keepOn: [], xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
       store.get('dialogue:settings', {})
     );
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
@@ -3745,26 +3752,57 @@
     $('appendBtn').addEventListener('click', reply);
     $('summonBtn').addEventListener('click', () => summon(head));
 
-    // The choice of where a new dialogue is kept, under the box of one not yet begun.
+    // The choice of where a new dialogue is kept, under the box of one not yet begun: a line
+    // that says it, opening a small panel of relays to tick, add to and remove from.
+    const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net'];
+    const relayName = u => u.replace(/^wss?:\/\//, '').replace(/\/$/, '');
+    const offered = () => [...new Set([...DEFAULT_RELAYS, ...relayList(settings.relays), ...keptOf(ROOM)])];
     function drawKeep() {
-      const sel = $('keepSel'), mine = relayList(settings.relays), now = keptOf(ROOM);
-      const names = mine.map(u => u.replace(/^wss?:\/\//, '').replace(/\/$/, '')).join(', ');
-      sel.replaceChildren(
-        new Option('Kept only by those in it', 'none'),
-        new Option(mine.length ? `Kept on ${names}, encrypted` : 'Kept on a relay… (name one in settings)', 'mine'));
-      sel.options[1].disabled = !mine.length;
-      sel.value = now.length ? 'mine' : 'none';
+      const now = keptOf(ROOM), states = held ? held.state() : [];
+      $('keepBtn').textContent = now.length ? `Kept on ${now.map(relayName).join(', ')}` : 'Kept only by those in it';
+      if ($('keepPanel').hidden) return;
+      $('keepList').replaceChildren(...offered().map(u => {
+        const row = el('label'), box = el('input'), st = states.find(x => x.url === u);
+        box.type = 'checkbox';
+        box.checked = now.includes(u);
+        box.addEventListener('change', () => setKept(box.checked ? [...keptOf(ROOM), u] : keptOf(ROOM).filter(x => x !== u)));
+        row.append(box, el('span', '', relayName(u)));
+        const state = el('span', 'state' + (st && st.refused ? ' bad' : ''), !st ? '' : st.refused ? 'refuses: ' + st.refused.slice(0, 40) : st.ready ? 'connected' : 'connecting…');
+        row.append(state);
+        if (!DEFAULT_RELAYS.includes(u)) row.append(button('link-btn', 'remove', e => {
+          e.preventDefault();
+          settings.relays = relayList(settings.relays).filter(x => x !== u).join(' ');
+          settings.keepOn = (settings.keepOn || []).filter(x => x !== u);
+          store.set('dialogue:settings', settings);
+          setKept(keptOf(ROOM).filter(x => x !== u));
+        }));
+        return row;
+      }));
     }
-    $('keepSel').addEventListener('change', () => {
-      settings.keep = $('keepSel').value;
+    function setKept(urls) {
+      urls = relayList(urls.join(' '));
+      settings.keepOn = urls; // (the next new dialogue starts from this choice)
       store.set('dialogue:settings', settings);
-      keep(ROOM, settings.keep === 'mine' ? relayList(settings.relays) : []);
+      keep(ROOM, urls);
       rehold();
-      $('replyInput').focus();
+      drawKeep();
+    }
+    const showKeep = open => { $('keepPanel').hidden = !open; $('keepBtn').setAttribute('aria-expanded', String(open)); drawKeep(); };
+    $('keepBtn').addEventListener('click', () => showKeep($('keepPanel').hidden));
+    $('keepAdd').addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const typed = $('keepAdd').value.trim(), url = relayList(/^wss?:\/\//.test(typed) ? typed : 'wss://' + typed)[0];
+      if (!url) return;
+      $('keepAdd').value = '';
+      settings.relays = [...new Set([...relayList(settings.relays), url])].join(' ');
+      setKept([...keptOf(ROOM), url]);
     });
-    $('keepSel').addEventListener('pointerdown', () => { const v = $('keepSel').value; drawKeep(); $('keepSel').value = v; }); // (my relays may have changed in settings since)
+    document.addEventListener('pointerdown', e => { if (!$('keepPanel').hidden && !$('keepRow').contains(e.target)) showKeep(false); });
+    setInterval(() => { if (!$('keepPanel').hidden) drawKeep(); }, 1500); // (how each relay is doing, while I look)
     // (a dialogue not yet begun takes the choice I made last)
-    const keepFresh = () => { if (HOME && !nodes.size) { keep(ROOM, settings.keep === 'mine' ? relayList(settings.relays) : []); rehold(); } drawKeep(); };
+    const keepFresh = () => { if (HOME && !nodes.size) { keep(ROOM, relayList((settings.keepOn || []).join(' '))); rehold(); } showKeep(false); };
 
     $('copyBtn').addEventListener('click', async () => {
       const btn = $('copyBtn');
@@ -3779,7 +3817,7 @@
 
     // ───────────────────────── settings ─────────────────────────
     const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
-    const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system', relays: 's_relays' };
+    const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
     const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xMap: 'x_map', xBeside: 'x_beside', xRoom: 'x_room', xQuote: 'x_quote', xNav: 'x_nav', xAltMap: 'x_altmap', xSelect: 'x_select', xAuthor: 'x_author', xBars: 'x_bars', xHead: 'x_head', xFind: 'x_find', xAsk: 'x_ask', xHome: 'x_home' };
 
     function syncSettingsForm() {

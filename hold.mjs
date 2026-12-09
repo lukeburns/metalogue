@@ -61,7 +61,7 @@ export async function roomKeys(appId, room) {
 export function hold(urls, keys, onEvents, { Socket = globalThis.WebSocket, onState = () => {} } = {}) {
   let closed = false;
   const relays = urls.map(url => {
-    const r = { url, ws: null, ready: false, has: new Set(), queue: new Map(), wait: 1000 };
+    const r = { url, ws: null, ready: false, has: new Set(), queue: new Map(), wait: 1000, refused: '', took: 0 };
     const flush = async () => {
       if (!r.ready || !r.ws || r.ws.readyState !== 1) return;
       for (const [id, inner] of [...r.queue]) {
@@ -99,9 +99,14 @@ export function hold(urls, keys, onEvents, { Socket = globalThis.WebSocket, onSt
         } else if (m[0] === 'OK' && m[2] === false && typeof m[3] === 'string' && m[3].startsWith('auth-required')) {
           r.has.clear(); // (what I put before answering was not taken: it is put again)
           onState();
+        } else if (m[0] === 'OK' && m[2] === true) {
+          r.took++;
+          r.refused = '';
+        } else if ((m[0] === 'OK' && m[2] === false && !String(m[3] || '').startsWith('duplicate')) || m[0] === 'CLOSED') {
+          r.refused = String((m[0] === 'OK' ? m[3] : m[2]) || 'refused'); // (the relay will not take, or will not give: said to whoever asks how it is doing)
         } else if (m[0] === 'EOSE' && m[1] === 'room') {
           // (what was being opened when this came is given a moment to finish)
-          setTimeout(() => { stored = false; give(); r.ready = true; onState(); flush(); }, 60);
+          setTimeout(() => { stored = false; give(); r.ready = true; r.refused = ''; onState(); flush(); }, 60);
         }
       };
       ws.onclose = () => { r.ready = false; onState(); if (!closed) { setTimeout(connect, r.wait); r.wait = Math.min(r.wait * 2, 60_000); } };
@@ -113,6 +118,7 @@ export function hold(urls, keys, onEvents, { Socket = globalThis.WebSocket, onSt
   return {
     put: events => { for (const ev of events) if (isEvent(ev)) for (const r of relays) r.put(ev); },
     ready: () => relays.filter(r => r.ready).length,
+    state: () => relays.map(r => ({ url: r.url, ready: r.ready, refused: r.refused, took: r.took, has: r.has.size })),
     close: () => { closed = true; for (const r of relays) { try { r.ws && r.ws.close(); } catch {} } },
   };
 }
