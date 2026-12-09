@@ -3613,6 +3613,30 @@
     // Each lands in my draft as a line beginning ">", where I am writing, and I answer beneath
     // it; so one message can take up several things said, each with its answer under it.
     let quoting = []; // { id, text } : where the quoted lines now in my draft came from
+    // What I was writing in a dialogue is kept when I leave it for another, and is there when I
+    // come back: the words, the place I was writing them under, and what they quote. Kept on
+    // this device, per dialogue, until sent or emptied.
+    let draftWas = null; // { at }: a draft brought back, and where it had been begun
+    const DRAFTS = 'dialogue:mydrafts';
+    function keepMyDraft() {
+      if (HOME && !nodes.size) return; // (a dialogue not yet begun has no name to come back to)
+      const all = store.get(DRAFTS, {}), text = $('replyInput').value;
+      if (text.trim() && !editing) all[ROOM] = { text, at: slot ? null : (cursor ?? head), slot: slot || null, quoting, t: Date.now() };
+      else delete all[ROOM];
+      for (const k of Object.keys(all).sort((a, b) => all[b].t - all[a].t).slice(30)) delete all[k];
+      store.set(DRAFTS, all);
+    }
+    function bringMyDraft() {
+      const d = store.get(DRAFTS, {})[ROOM];
+      draftWas = null;
+      if (!d || typeof d.text !== 'string' || $('replyInput').value) return;
+      $('replyInput').value = d.text;
+      quoting = Array.isArray(d.quoting) ? d.quoting.filter(q => q && nodes.has(q.id)) : [];
+      if (d.slot && nodes.has(d.slot.from) && settings.xNav) slot = d.slot;
+      else if (d.at && nodes.has(d.at)) { try { walk(canon(d.at)); } catch {} }
+      draftWas = { at: d.at };
+    }
+    addEventListener('pagehide', () => { try { keepMyDraft(); } catch {} });
     const quoteBtn = button('quote-btn', 'quote', () => {
       const got = selectedIn();
       quoteBtn.hidden = true;
@@ -3745,6 +3769,7 @@
           ...(settings.xRoom ? { fork: true, seen: above && above !== (from.parent ? canon(from.parent) : null) ? [above] : [] } : {}) });
       } else node = append(head, content, me, { trace: settings.trace ? recorded : undefined, quotes, seen: settings.xRoom ? looseEnds(head) : undefined });
       input.value = '';
+      keepMyDraft(); // (sent: nothing is left waiting here)
       composeRecorder.start();
       autoResize();
       walk(node.id, { scroll: true });
@@ -4063,7 +4088,8 @@
         return;
       }
       if (!next.home && next.room === ROOM && (next.at || null) === (VISIT || null)) return; // already here
-      // put away the room I am leaving
+      // put away the room I am leaving (what I was writing in it is kept for when I return)
+      try { keepMyDraft(); } catch {}
       gen++;
       [...replays.keys()].forEach(place => stopReplay(place, false));
       scrubbers.clear();
@@ -4101,6 +4127,8 @@
       visit = visitFor(VISIT);
       awaitingFirst = nodes.size === 0;
       input.value = '';
+      quoting = [];
+      try { bringMyDraft(); } catch {}
       composeRecorder.start();
       autoResize();
       if (push) history.pushState(null, '', (HOME ? BASE : BASE + encodeURIComponent(ROOM) + (VISIT ? '/' + encodeURIComponent(VISIT) : '')) + QUERY);
@@ -4195,6 +4223,7 @@
     render();
     toLatest();
     $('replyInput').focus({ preventScroll: true }); // ready to write on opening
+    try { bringMyDraft(); autoResize(); } catch {}
     keepFresh();
     connect();
 
