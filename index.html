@@ -3033,12 +3033,12 @@
         } else if (step.do === 'run') {
           // (a program, or several joined, on the files: to look without reading everything, and to change a place without writing everything)
           const before = log.length;
-          did.push('ran ' + clip(String(step.cmd || ''), 60));
+          did.push('ran ' + clip(String(step.cmd || ''), 240));
           onShow(did.map(d => '· ' + d).join('\n'));
           try {
             const r = await runCommand(step.cmd || '', grant), t = (r.said + r.errs).trim();
             back = (t ? (t.length > 2000 ? t.slice(0, 2000) + '\n… (cut: ask for less, with head or grep)' : t) : r.code ? '(nothing, and it ended with ' + r.code + ')' : '(done, with nothing to show)');
-            did[did.length - 1] += ' → ' + clip(back, 90);
+            did[did.length - 1] += ' → ' + clip(back, 160);
           } catch (e) { back = 'Error: ' + e.message + '. A command is a program and what it works on, such as: grep -n click script.js'; }
           if (log.length > before) back += '\n' + await changedNow();
         } else back = 'Error: do must be say, read, write or run.';
