@@ -2970,7 +2970,7 @@
         + (owing ? '\n\nThat page does not work as it stands.\n' + owing : '')
         + '\n\nAnswer the last message.' }];
       const did = [];
-      let wrote = false, nudges = 0, text = '';
+      let wrote = false, nudges = 0, ranOns = 0, text = '';
       // After the files have changed: the page is run, there and then, and it is told what came of
       // it (a small model is helped more by seeing than by being told to take care).
       const changedNow = async () => {
@@ -2987,8 +2987,20 @@
       for (let i = 0; i < 12 && !signal?.aborted; i++) {
         let raw;
         onShow([...did.map(d => '· ' + d), 'thinking…'].join('\n')); // (so that there is always something to see of where it is)
-        try { raw = await complete(messages, t => onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n')), ACT_SYSTEM, { constraint: STEP, whole: true, signal }); }
-        catch (e) { if (wrote) break; throw e; } // (what it had written is kept)
+        // (A small model, held to a shape, can run on: blank after blank, or a step with no end. It is cut off, told so, and asked again; twice, and the turn ends.)
+        const one = new AbortController();
+        let ranOn = false;
+        const off = () => one.abort();
+        signal?.addEventListener('abort', off, { once: true });
+        try {
+          raw = await complete(messages, t => {
+            if (!ranOn && (/\s{120,}$/.test(t) || t.length > 60_000)) { ranOn = true; one.abort(); }
+            onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n'));
+          }, ACT_SYSTEM, { constraint: STEP, whole: true, signal: one.signal });
+        } catch (e) {
+          if (ranOn && !signal?.aborted && ++ranOns <= 2) { did.push('ran on without ending; cut off'); messages.push({ role: 'assistant', content: '{}' }, { role: 'user', content: 'Your last step ran on without ending and was cut off. Reply with one short JSON object. For sub, give as "old" only the one line to change.' }); continue; }
+          if (wrote) break; throw e; // (what it had written is kept)
+        } finally { signal?.removeEventListener('abort', off); }
         const step = stepIn(raw || '');
         messages.push({ role: 'assistant', content: raw || '{}' });
         let back;
