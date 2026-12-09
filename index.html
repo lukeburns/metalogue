@@ -596,7 +596,13 @@
     .pending > .dot { vertical-align: middle; margin-right: 0.6rem; }
     @keyframes breathe { 50% { opacity: 0.35; } }
     /* A page written as a message (a trial): in the line it is a card; it runs in a panel at the right, sealed from this page. */
-    .page-card { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+    .page-card { display: flex; flex-direction: column; gap: 0.3rem; max-width: 26rem; }
+    .file-row { display: flex; align-items: baseline; gap: 0.8rem; font: inherit; text-align: left; padding: 0.45rem 0.75rem; border: 1px solid color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+    .file-row:hover { border-color: var(--muted); }
+    .file-row.on { border-color: var(--now); }
+    .file-kind { color: var(--muted); font-size: 0.74rem; margin-left: auto; }
+    .file-foot { display: flex; gap: 1rem; font-size: 0.78rem; }
+    article.node.write-folded { display: none; }
     .page-card .page-open { font: inherit; padding: 0.35rem 0.7rem; border: 1px solid var(--muted); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
     .page-card .page-open.on { border-color: var(--now); color: var(--now); }
     .page-card .page-size { color: var(--muted); font-size: 0.74rem; }
@@ -2104,10 +2110,7 @@
         }
       } else if (isPage(version.content)) {
         // (a write: not read as text here; its files open beside the dialogue, as they stood once it was made)
-        div.classList.add('page-card');
-        const on = staged && stageStep()?.id === place;
-        const open = button('page-open' + (on ? ' on' : ''), on ? 'wrote · open at the right' : 'wrote · open', () => { if (on) staged = false; else { staged = true; stageV = place; } render(); });
-        div.append(open, el('span', 'page-size', [...filesIn(version.content)].map(([name, body]) => `${name} · ${body.split('\n').length} lines`).join('   ')));
+        writeCard(div, filesIn(version.content), place);
       } else {
         div.append(quoted(version.content, version.quotes));
       }
@@ -2759,7 +2762,8 @@
         + `addEventListener('error',e=>{if(!e.target||e.target===window)say('script error: '+e.message+(e.lineno?' (line '+e.lineno+')':''));else{const u=String(e.target.src||e.target.href||'');say(u.startsWith(${JSON.stringify(here)})?'index.html names a file that does not exist: '+u.split('/').pop():'failed to load: '+(u||e.target.tagName))}},true);`
         + `addEventListener('unhandledrejection',e=>say('unhandled rejection: '+(e.reason&&e.reason.message||e.reason)));`
         + `const ce=console.error;console.error=(...a)=>{say('console.error: '+a.join(' '));ce.apply(console,a)};`
-        + `addEventListener('load',()=>setTimeout(()=>{const b=document.body;parent.postMessage({T:${JSON.stringify(token)},errors:out,title:document.title,text:(b?b.innerText:'').replace(/\\s+/g,' ').trim().slice(0,160),elements:document.querySelectorAll('body *').length,controls:document.querySelectorAll('button,input,select,textarea,a').length,animations:document.getAnimations?document.getAnimations().length:0},'*')},600))})()<\/script>`;
+        + `const L=new Set(),W=/^(click|dblclick|mouse|pointer|key|touch|input|change|submit|wheel|drag)/,al=EventTarget.prototype.addEventListener;EventTarget.prototype.addEventListener=function(t,...r){if(W.test(t))L.add(t);return al.call(this,t,...r)};`
+        + `addEventListener('load',()=>setTimeout(()=>{const b=document.body;for(const e of [window,document,...document.querySelectorAll('*')])for(const t of ['click','mouseover','mousemove','keydown','input','change','submit'])if(e['on'+t])L.add(t);parent.postMessage({T:${JSON.stringify(token)},listens:[...L],errors:out,title:document.title,text:(b?b.innerText:'').replace(/\\s+/g,' ').trim().slice(0,160),elements:document.querySelectorAll('body *').length,controls:document.querySelectorAll('button,input,select,textarea,a').length,animations:document.getAnimations?document.getAnimations().length:0},'*')},600))})()<\/script>`;
       return new Promise(done => {
         const frame = document.createElement('iframe');
         frame.setAttribute('sandbox', 'allow-scripts');
@@ -2784,7 +2788,8 @@
         if (!files.has(m[1]) && !r.errors.includes(e)) r.errors.push(e);
       }
       if ((index.match(/<script\b/gi) || []).length > (index.match(/<\/script>/gi) || []).length) r.errors.push('a <script> tag in index.html is never closed: put <\/script> after it');
-      const seen = (r.text ? `It shows: "${r.text}".` : 'It shows no text.') + ` ${r.elements} elements` + (r.controls ? `, ${r.controls} of them to press or fill` : '') + (r.animations ? `, ${r.animations} animation${r.animations === 1 ? '' : 's'} running` : '') + '.';
+      const seen = (r.text ? `It shows: "${r.text}".` : 'It shows no text.') + ` ${r.elements} elements` + (r.controls ? `, ${r.controls} of them to press or fill` : '') + (r.animations ? `, ${r.animations} animation${r.animations === 1 ? '' : 's'} running` : '') + '.'
+        + (r.listens ? (r.listens.length ? ` It responds to: ${r.listens.join(', ')}.` : r.controls ? '' : ' Nothing on it responds to the mouse or keyboard: it is not interactive.') : '');
       io.stdout.write(r.errors.length ? `Ran the page: ${r.errors.length} problem${r.errors.length === 1 ? '' : 's'}.\n` + r.errors.slice(0, 5).map(e => '- ' + e).join('\n') + '\n' + seen : 'Ran the page: no errors. ' + seen);
       return r.errors.length ? 1 : 0;
     };
@@ -2796,6 +2801,24 @@
       for (let c; (c = await proc.stdout.read()) !== null;) said += c;
       return { ok: code === 0, said };
     }
+    // What a write looks like in the dialogue: its files, one to a row. A row opens that file at
+    // the right, as it stood once the write was made; the first opens the page running.
+    const KINDS = { html: 'HTML', css: 'CSS', js: 'JS', json: 'JSON', txt: 'text', svg: 'SVG', md: 'Markdown' };
+    function writeCard(div, files, at, more = null) {
+      div.className = 'node-text page-card';
+      const on = staged && stageStep()?.id === at;
+      const go = tab => () => { if (on && stageTab === tab) staged = false; else { staged = true; stageV = at; stageTab = tab; } render(); };
+      const rows = [...files].sort(([a], [b]) => (b === 'index.html') - (a === 'index.html') || a.localeCompare(b)).map(([name, body]) => {
+        const row = button('file-row' + (on && stageTab === name ? ' on' : ''), '', go(name));
+        row.append(el('span', 'file-name', name), el('span', 'file-kind', `${KINDS[name.split('.').pop()] || 'file'} · ${body.split('\n').length} line${body.split('\n').length === 1 ? '' : 's'}`));
+        return row;
+      });
+      const foot = el('div', 'file-foot');
+      foot.append(button('link-btn' + (on && stageTab === 'page' ? ' now' : ''), on && stageTab === 'page' ? 'running at the right' : 'run it', go('page')));
+      if (more) foot.append(more);
+      div.replaceChildren(...rows, foot);
+    }
+    const unfolded = new Set(); // runs of writes I have opened out, by their first message
     let staged = false; // whether the files of the line I am reading are open at the right
     // The write the panel stands at: the one I stepped to, if it is on the line I am reading; otherwise the last on it.
     function stageStep(steps = writesOn(head)) { return steps.find(n => n.id === stageV) || steps[steps.length - 1] || null; }
@@ -4122,6 +4145,26 @@
         }
         spine.append(article);
       });
+      // A run of writes by one author, one after another, is one act, and is drawn as one: the last
+      // of them stands for all, listing every file the run wrote; "each" opens it out again.
+      const isW = n => isPage(shown(n.id).content);
+      for (let i = 0; i < path.length;) {
+        if (!isW(path[i])) { i++; continue; }
+        let j = i;
+        while (j + 1 < path.length && isW(path[j + 1]) && path[j + 1].author === path[i].author) j++;
+        const run = path.slice(i, j + 1); i = j + 1;
+        if (run.length < 2 || run.some(n => n.id === editing)) continue;
+        const key = run[0].id, last = run[run.length - 1], art = id => spine.querySelector(`article[data-place="${id}"]`);
+        const open = unfolded.has(key) || run.slice(0, -1).some(n => n.id === at);
+        const toggle = button('link-btn', open ? 'show as one' : `${run.length} writes · show each`, () => { open ? unfolded.delete(key) : unfolded.add(key); render(); });
+        if (open) { art(last.id)?.querySelector('.file-foot')?.append(toggle); continue; }
+        const files = new Map();
+        for (const n of run) for (const [name, body] of filesIn(shown(n.id).content)) files.set(name, body);
+        const card = art(last.id)?.querySelector('.node-text');
+        if (!card) continue;
+        writeCard(card, files, last.id, toggle);
+        run.slice(0, -1).forEach(n => art(n.id)?.classList.add('write-folded'));
+      }
 
       // The horizon: replies to where I stand.
       const horizon = $('horizon');
