@@ -767,8 +767,10 @@
         <div id="keepPanel" class="keep-panel" hidden>
           <h4>Read by</h4>
           <label title="encrypted under the dialogue's address: whoever has the link can read it, and nobody else, wherever it is kept"><input type="radio" name="keepWho" id="keepLink" checked /> <span>Anyone with the link</span></label>
-          <label id="keepMineRow" title="a room of its own for you and your assistant: its key is in no link, so the link opens nothing"><input type="radio" name="keepWho" id="keepMine" /> <span>Only me and my assistant</span><span class="state" id="keepMineState"></span></label>
+          <label id="keepMineRow" title="a room of your own: its key is in no link, so the link opens nothing. With your assistant ticked below, it is given the key"><input type="radio" name="keepWho" id="keepMine" /> <span>Only me</span><span class="state" id="keepMineState"></span></label>
           <label class="unbuilt"><input type="radio" name="keepWho" disabled /> <span>Only people I name</span><span class="state">soon</span></label>
+          <h4>With</h4>
+          <label id="keepAssistRow" title="ticked: an assistant that follows you is told of this dialogue and comes in, and is given the key if it is private. Unticked: it is not told of it at all. Once it has read a dialogue, unticking only stops it being brought there again."><input type="checkbox" id="keepAssist" checked /> <span>My assistant</span><span class="state" id="keepAssistState"></span></label>
           <h4>Kept in</h4>
           <label title="a dialogue always lives in the browsers of the people in it"><input type="checkbox" checked disabled /> <span>Our browsers</span></label>
           <div id="keepList"></div>
@@ -982,6 +984,7 @@
     let anchor = null; // the other end of a run of messages I have selected (the near end is where I read)
     let carrying = null; // { first, last }: a run I have picked up to move
     const petnames = store.get('dialogue:names', {}); // room -> what I call it (see petname)
+    const noassist = store.get('dialogue:noassist', {}); // room -> true: a dialogue my assistant is not told of, nor given the key to
     // A line about to be started: the place beside `from`, opened by stepping past the last
     // message on that side. While it is open the page ends at the message above, and what I
     // write there begins a line of its own.
@@ -2322,6 +2325,7 @@
       }
       if (!me || new URLSearchParams(location.search).has('anon')) return;
       if (HOME && !nodes.size) return; // an unbegun dialogue is not somewhere to bring anyone
+      if (noassist[ROOM]) return; // (a dialogue I keep my assistant out of: it is not told of it, and stays where it last was)
       if (lobby && lobby.key !== settings.followKey) stop();
       if (!lobby) {
         const frame = document.createElement('iframe');
@@ -4024,16 +4028,21 @@
     const offered = () => [...new Set([...DEFAULT_RELAYS, ...relayList(settings.relays), ...keptOf(ROOM)])];
     function drawKeep() {
       const now = keptOf(ROOM), states = held ? held.state() : [];
-      const priv = privs[ROOM], mineOnly0 = !!priv && (priv.with || []).length > 0 && (priv.with || []).every(id => (settings.vouched || []).includes(id));
-      const who = priv ? (mineOnly0 ? 'only me and my assistant' : (priv.with || []).length === 1 ? 'only the two of us' : `only ${(priv.with || []).length + 1} named`) : 'anyone with the link';
-      $('keepBtn').textContent = `${who} · ${['our browsers', ...now.map(relayName)].join(' + ')}`; // (the two answers: who can read it, where it is kept)
+      const priv = privs[ROOM], mineOnly0 = !!priv && (priv.mine || ((priv.with || []).length > 0 && (priv.with || []).every(id => (settings.vouched || []).includes(id))));
+      const assistIn = !noassist[ROOM];
+      const who = priv ? (mineOnly0 ? (assistIn && (priv.with || []).length ? 'only me and my assistant' : 'only me') : (priv.with || []).length === 1 ? 'only the two of us' : `only ${(priv.with || []).length + 1} named`) : 'anyone with the link';
+      $('keepBtn').textContent = `${who}${!assistIn && !mineOnly0 && settings.follow ? ', without my assistant' : ''} · ${['our browsers', ...now.map(relayName)].join(' + ')}`; // (the two answers: who can read it, where it is kept)
       { const fresh = HOME && !nodes.size;
         $('keepLink').checked = !priv;
         $('keepMine').checked = mineOnly0;
         $('keepLink').disabled = !fresh && !!priv; // (who can read a dialogue is settled when it is begun)
-        $('keepMine').disabled = !fresh ? !mineOnly0 : !keyedAssistants().length;
+        $('keepMine').disabled = !fresh && !mineOnly0;
         $('keepMineRow').classList.toggle('unbuilt', $('keepMine').disabled);
-        $('keepMineState').textContent = fresh && !keyedAssistants().length ? 'no assistant of yours is known yet' : ''; } // (the two answers: where it is kept, who can read it)
+        $('keepMineState').textContent = '';
+        $('keepAssist').checked = assistIn && !!settings.follow;
+        $('keepAssist').disabled = !settings.follow;
+        $('keepAssistRow').classList.toggle('unbuilt', !settings.follow);
+        $('keepAssistState').textContent = !settings.follow ? 'none follows you (see Settings)' : assistIn && priv && !keyedAssistants().length ? 'not known yet: it cannot be given the key' : ''; } // (the two answers: where it is kept, who can read it)
       $('keepAdd').hidden = mineOnly0;
       if ($('keepPanel').hidden) return;
       $('keepList').replaceChildren(...offered().map(u => {
@@ -4096,9 +4105,11 @@
       // (private rooms made for a dialogue that was never begun are let go)
       for (const [room, p] of Object.entries(privs)) if (p.fresh && room !== ROOM && !localStorage.getItem(`dialogue:tree:${room}`)) delete privs[room];
       if (HOME && !nodes.size) {
-        keep(ROOM, settings.readBy === 'mine' && keyedAssistants().length ? [] : relayList((settings.keepOn || []).join(' ')));
-        // (a new dialogue is for me and my assistant alone if that is what I chose last: a fresh key, in no link)
-        if (settings.readBy === 'mine' && keyedAssistants().length) privs[ROOM] = { secret: Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join(''), with: keyedAssistants(), t: Date.now(), fresh: true };
+        keep(ROOM, settings.readBy === 'mine' ? [] : relayList((settings.keepOn || []).join(' ')));
+        if (settings.withAssist === false) noassist[ROOM] = true; else delete noassist[ROOM];
+        store.set('dialogue:noassist', noassist);
+        // (a new dialogue is mine alone if that is what I chose last: a fresh key, in no link, given to my assistant if it is to come)
+        if (settings.readBy === 'mine') privs[ROOM] = { secret: Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join(''), with: noassist[ROOM] ? [] : keyedAssistants(), mine: true, t: Date.now(), fresh: true };
         rehold();
       }
       keepPrivs();
@@ -4117,6 +4128,18 @@
     };
     $('keepLink').addEventListener('change', () => chooseReaders('link'));
     $('keepMine').addEventListener('change', () => chooseReaders('mine'));
+    // Whether my assistant comes. For a dialogue not yet begun the choice is remembered for the next;
+    // for a begun one it is brought in (and given the key of a private one), or no longer brought.
+    $('keepAssist').addEventListener('change', () => {
+      const on = $('keepAssist').checked, fresh = HOME && !nodes.size;
+      if (on) delete noassist[ROOM]; else noassist[ROOM] = true;
+      store.set('dialogue:noassist', noassist);
+      if (fresh) { settings.withAssist = on; store.set('dialogue:settings', settings); }
+      const p = privs[ROOM];
+      if (p) { const mine = keyedAssistants(); p.with = on ? [...new Set([...(p.with || []), ...mine])] : (p.with || []).filter(id => !mine.includes(id)); keepPrivs(); if (on && !fresh) knockAll?.(); }
+      beFollowed();
+      drawKeep();
+    });
 
     $('copyBtn').addEventListener('click', async () => {
       const btn = $('copyBtn');
