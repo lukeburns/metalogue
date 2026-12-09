@@ -2990,23 +2990,26 @@
         // (A small model, held to a shape, can run on: blank after blank, or a step with no end. It is cut off, told so, and asked again; twice, and the turn ends.)
         const one = new AbortController();
         let ranOn = false, so = '';
+        // (It may also try to end its step from inside a string, \"} and then begin another: the step is what came before that.)
+        const slip = t => { const m = /\\"\s*\}\s*[\[{]/.exec(t); return m ? t.slice(0, m.index) + '"}' : null; };
         const off = () => one.abort();
         signal?.addEventListener('abort', off, { once: true });
         try {
           raw = await complete(messages, t => {
             so = t;
-            if (!ranOn && (/\s{60,}$/.test(t) || t.length > 60_000)) { ranOn = true; one.abort(); }
+            if (!ranOn && (/\s{60,}$/.test(t) || t.length > 60_000 || slip(t))) { ranOn = true; one.abort(); }
             onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n'));
           }, ACT_SYSTEM, { constraint: STEP, whole: true, signal: one.signal });
         } catch (e) {
           // (If what it had written was a whole step but for its close, blanks after the last field, it is closed and taken.)
-          const had = so.trimEnd(), whole = ranOn && !signal?.aborted ? [had + '}'].find(t => stepIn(t) && (() => { try { JSON.parse(t); return true; } catch { return false; } })()) : null;
+          const had = so.trimEnd(), whole = ranOn && !signal?.aborted ? [slip(so), had + '}'].filter(Boolean).find(t => stepIn(t) && (() => { try { JSON.parse(t); return true; } catch { return false; } })()) : null;
           if (whole) { raw = whole; did.push('ran on after its step; closed for it'); }
           else if (ranOn && !signal?.aborted && ++ranOns <= 2) { did.push('ran on without ending (' + (/"\s*$/.test(had) || /[}\]]$/.test(had) ? 'after' : 'inside') + ' ' + ((had.match(/"(\w+)"\s*:\s*"?[^"]*$/) || had.match(/"(\w+)"\s*:\s*"(?:[^"\\]|\\.)*"?\s*$/) || [])[1] || 'its step') + '); cut off'); messages.push({ role: 'assistant', content: '{}' }, { role: 'user', content: 'Your last step ran on without ending and was cut off. Reply with one short JSON object.' }); continue; }
           // (Gone quiet part way through a step, which is how running on can look when blanks are not passed along: asked again, the same way.)
           else if (e?.quiet && !signal?.aborted && ++ranOns <= 2) { did.push('went quiet; asked again'); messages.push({ role: 'assistant', content: '{}' }, { role: 'user', content: 'Your last step did not finish. Reply with one short JSON object.' }); continue; }
           else if (wrote) break; else throw e; // (what it had written is kept)
         } finally { signal?.removeEventListener('abort', off); }
+        if (typeof raw === 'string' && slip(raw)) raw = slip(raw);
         const step = stepIn(raw || '');
         messages.push({ role: 'assistant', content: raw || '{}' });
         let back;
