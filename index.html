@@ -553,6 +553,8 @@
     .side-forget { position: absolute; top: 0.25rem; right: 0.25rem; width: 1.3rem; height: 1.3rem; border: none; border-radius: 4px; background: var(--bg); color: var(--muted); font-size: 0.85rem; line-height: 1; cursor: pointer; opacity: 0; }
     .side-row:hover .side-forget, .side-forget:focus-visible { opacity: 1; }
     .side-forget:hover { color: var(--ink); }
+    .side-name { right: 1.7rem; font-size: 0.72rem; }
+    .side-rename { width: 100%; box-sizing: border-box; font: inherit; font-size: 0.85rem; color: var(--ink); background: var(--bg); border: 1px solid var(--muted); border-radius: 6px; padding: 0.4rem 0.6rem; margin: 0.1rem 0; outline: none; }
     .side-item:hover { background-color: var(--hover-bg); color: var(--ink); }
     .side-item.current { background-color: var(--hover-bg); color: var(--ink); }
     #sideList { flex: 1; overflow-y: auto; min-height: 0; }
@@ -979,6 +981,7 @@
     const cameBy = []; // where I stood in each branch I have been in, in the order I came through them (not kept across a reload)
     let anchor = null; // the other end of a run of messages I have selected (the near end is where I read)
     let carrying = null; // { first, last }: a run I have picked up to move
+    const petnames = store.get('dialogue:names', {}); // room -> what I call it (see petname)
     // A line about to be started: the place beside `from`, opened by stepping past the last
     // message on that side. While it is open the page ends at the message above, and what I
     // write there begins a line of its own.
@@ -2328,7 +2331,7 @@
           let open = null, waiting = null;
           addEventListener('message', e => {
             if (e.source !== parent || typeof e.data?.link !== 'string') return;
-            waiting = { link: e.data.link, t: Date.now(), knocks: e.data.knocks || [] };
+            waiting = { link: e.data.link, t: waiting && waiting.link === e.data.link ? waiting.t : Date.now(), knocks: e.data.knocks || [], names: e.data.names || {} };
             if (open) open.set(waiting);
           });
           try {
@@ -2346,9 +2349,9 @@
         <\/script>`;
         document.body.append(frame);
         lobby = { frame, key: settings.followKey };
-        frame.addEventListener('load', () => frame.contentWindow.postMessage({ link: myAddress(), knocks: knocksFor(ROOM) }, '*'), { once: true });
+        frame.addEventListener('load', () => frame.contentWindow.postMessage({ link: myAddress(), knocks: knocksFor(ROOM), names: petnames }, '*'), { once: true });
       }
-      lobby.frame.contentWindow?.postMessage({ link: myAddress(), knocks: knocksFor(ROOM) }, '*');
+      lobby.frame.contentWindow?.postMessage({ link: myAddress(), knocks: knocksFor(ROOM), names: petnames }, '*');
     }
     // Vouching. Whose assistant an assistant is, is a matter between keys, so it lives in my
     // settings: the keys I vouch for. An assistant that turns up in my follow room has shown it
@@ -4292,21 +4295,46 @@
       const m = Math.max(0, Math.round((Date.now() - t) / 60000));
       return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 48 * 60 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
     };
+    // Petnames. A dialogue has no name anyone could own, only an address; what I call it is mine:
+    // kept in this browser, shown only to me, and told to no one but an assistant that follows me. Without one, its opening words stand in.
+    function petname(room, name) {
+      name = (name || '').trim().slice(0, 80);
+      if (name) petnames[room] = name; else delete petnames[room];
+      store.set('dialogue:names', petnames);
+      try { beFollowed(); } catch {} // (my assistant is told what I call my dialogues, so we can speak of them; no one else is)
+    }
+    function renameIn(row, room, opens) {
+      const a = row.querySelector('a.side-item'), box = el('input', 'side-rename');
+      box.type = 'text';
+      box.value = petnames[room] || '';
+      box.placeholder = opens.replace(/\s+/g, ' ').slice(0, 60);
+      box.maxLength = 80;
+      box.spellcheck = false;
+      let done = false;
+      const end = keep => { if (done) return; done = true; if (keep) petname(room, box.value); refreshSide(); };
+      box.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); end(true); } else if (e.key === 'Escape') { e.preventDefault(); end(false); } });
+      box.addEventListener('blur', () => end(true));
+      a.replaceWith(box);
+      box.focus();
+      box.select();
+    }
     function refreshSide() {
       const list = $('sideList');
       if (!list || !document.body.classList.contains('side-open')) return;
       list.replaceChildren();
       knownDialogues().forEach(k => {
         const a = el('a', 'side-item' + (k.room === ROOM ? ' current' : ''));
-        a.append(el('span', '', k.opens.slice(0, 140)));
+        const named = petnames[k.room];
+        a.append(el('span', named ? 'petname' : '', named || k.opens.slice(0, 140)));
         a.href = BASE + encodeURIComponent(k.room);
-        a.title = `${k.count} message${k.count === 1 ? '' : 's'} · ${ago(k.t)}`;
+        a.title = `${named ? 'opens: ' + k.opens.replace(/\s+/g, ' ').slice(0, 80) + ' · ' : ''}${k.count} message${k.count === 1 ? '' : 's'} · ${ago(k.t)}`;
         const row = el('div', 'side-row');
         const forget = button('side-forget', '×', () => {
           if (!confirm(privs[k.room]
             ? 'Forget this private dialogue in this browser?\n\nThis browser\'s copy and its key are removed. Anyone else in it keeps theirs. One between you and one other person can be opened again from the edge of a message of theirs; any other needs its key sent to you again.'
             : 'Forget this dialogue in this browser?\n\nOnly this browser\'s copy is removed. Anyone else who has it keeps theirs, and it comes back if you open its link while they are here.')) return;
           localStorage.removeItem(`dialogue:tree:${k.room}`);
+          petname(k.room, '');
           if (privs[k.room]) { delete privs[k.room]; keepPrivs(); } // (a private dialogue's key goes with it)
           keep(k.room, []);
           if (k.room === ROOM) { nodes.clear(); openRoom({ home: true }); }
@@ -4314,7 +4342,11 @@
         });
         forget.title = 'forget this dialogue in this browser';
         forget.setAttribute('aria-label', forget.title);
-        row.append(a, forget);
+        const rename = button('side-forget side-name', '✎', () => renameIn(row, k.room, k.opens));
+        rename.title = 'name this dialogue: a name of your own, kept in this browser, shown only to you and told only to your assistant · or double-click';
+        rename.setAttribute('aria-label', 'name this dialogue');
+        a.addEventListener('dblclick', e => { e.preventDefault(); renameIn(row, k.room, k.opens); });
+        row.append(a, rename, forget);
         list.append(row);
       });
       // (private dialogues I hold the key of and have not read anything in yet)

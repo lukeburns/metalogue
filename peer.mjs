@@ -301,7 +301,7 @@ function describe(s, at = s.head) {
   const out = [];
   const others = people(s);
   const mine = new Set(lineage(s, s.head).map(n => n.id));
-  out.push(`room "${s.roomId}" · ${s.nodes.size} nodes · no one is named here; p1, p2… are your own labels for the others`);
+  out.push(`room "${s.roomId}"${called(s.roomId)} · ${s.nodes.size} nodes · no one is named here; p1, p2… are your own labels for the others`);
   out.push(others.length
     ? 'others here: ' + others.map(p => {
         if (!p.head || !s.nodes.has(p.head)) return `${p.name} (not standing anywhere yet)`;
@@ -365,7 +365,7 @@ function overview(s) {
   const places = [...s.nodes.values()].filter(n => canon(s, n.id) === n.id);
   const leaves = places.filter(n => !childrenOf(s, n.id).length).sort((a, b) => b.t - a.t);
   const others = people(s);
-  out.push(`room "${s.roomId}" · ${places.length} messages · ${leaves.length} line${leaves.length === 1 ? '' : 's'} of conversation · ${others.length} other${others.length === 1 ? '' : 's'} connected`);
+  out.push(`room "${s.roomId}"${called(s.roomId)} · ${places.length} messages · ${leaves.length} line${leaves.length === 1 ? '' : 's'} of conversation · ${others.length} other${others.length === 1 ? '' : 's'} connected`);
   out.push('no one is named here; p1, p2… are your own labels for the others');
   if (!places.length) { out.push('', 'nothing has been written yet'); return out.join('\n'); }
   out.push('', 'opens with:');
@@ -849,6 +849,7 @@ async function follow(secret) {
   lobby = child;
   child.on('message', async m => {
     // (only a holder of the follow link is in the lobby: a key sealed to me there is from the person I follow)
+    if (m && m.names && typeof m.names === 'object') remember({ names: m.names }); // what the person I follow calls their dialogues
     for (const d of (m && Array.isArray(m.knocks) ? m.knocks : [])) await takeKnock(d);
     if (m && typeof m.link === 'string') arrive(m.link, 'The person you are following opened this dialogue, and you have come in with them.');
   });
@@ -900,18 +901,24 @@ server.registerTool('follow', {
   }
 });
 
+// The name the person I follow has given a dialogue, if any; and a dialogue by such a name.
+function called(roomId) { const n = (kept.names || {})[roomId]; return n ? `, which the person you follow calls "${n}",` : ''; }
+function byName(said) {
+  const want = said.trim().toLowerCase(), hits = Object.entries(kept.names || {}).filter(([, n]) => n.toLowerCase() === want);
+  return hits.length === 1 ? hits[0][0] : null;
+}
 server.registerTool('join', {
   description:
     'Join a dialogue room as a participant. A room is a shared, branching conversation: an append-only tree of replies ' +
     'in which every participant, human or AI, stands at one node. Nobody is named: replies carry no attribution, and ' +
-    'others see you only as a coloured dot where you stand. Give the invite link, or just the room name. A link that ends in the id of a person puts you where they stand. ' +
+    'others see you only as a coloured dot where you stand. Give the invite link, or just the room name, or the name the person you follow has given one of their dialogues. A link that ends in the id of a person puts you where they stand. ' +
     'Joining a new room leaves the previous one.',
   inputSchema: {
     link: z.string().describe('Invite link, or the room name at the end of it'),
   },
 }, async ({ link }) => {
   try {
-    return text(await enter(link));
+    return text(await enter(byName(link) ?? link));
   } catch (err) {
     return fail(`could not join: ${err.message}`);
   }

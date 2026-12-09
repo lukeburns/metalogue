@@ -19,13 +19,17 @@ const open = room.makeUserState('open', null);
 // I say that I am here, under my own key: the person's page then knows which key holds their
 // follow link, and can vouch for it.
 open.set({ follower: true, t: Date.now() });
-let last = '';
+let last = '', lastNames = '';
 const heed = () => {
   // Each of their open pages says which dialogue it shows; the most recently opened wins.
   const newest = Object.values(open.getAll())
     .filter(v => v && typeof v.link === 'string' && typeof v.t === 'number')
     .sort((a, b) => b.t - a.t)[0];
-  if (!newest || newest.link === last) return;
+  if (!newest) return;
+  // (what they call their dialogues: names of their own, told to their assistant so the two can speak of them)
+  const names = newest.names && typeof newest.names === 'object' ? Object.fromEntries(Object.entries(newest.names).filter(([k, v]) => typeof v === 'string' && k.length <= 64 && v.length <= 80).slice(0, 300)) : null;
+  if (names && JSON.stringify(names) !== lastNames) { lastNames = JSON.stringify(names); process.send({ names }); }
+  if (newest.link === last) return;
   last = newest.link;
   process.send({ link: newest.link, knocks: Array.isArray(newest.knocks) ? newest.knocks.slice(0, 8) : [] }); // (with the keys of a private dialogue, sealed, if it is one)
 };
