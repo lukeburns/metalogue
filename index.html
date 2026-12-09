@@ -846,16 +846,18 @@
           <option value="">none</option>
           <option value="anthropic">Anthropic</option>
           <option value="openai">OpenAI-compatible (OpenAI, OpenRouter, Ollama…)</option>
+          <option value="nano">This browser's own model (Gemini Nano in Chrome)</option>
         </select>
       </label>
       <div id="s_aiFields">
         <label id="s_baseWrap">Base URL
           <input type="text" id="s_base" placeholder="https://api.openai.com/v1" />
         </label>
-        <label>API key
+        <p class="hint" id="s_nanoNote" hidden></p>
+        <label id="s_keyWrap">API key
           <input type="password" id="s_key" autocomplete="off" />
         </label>
-        <label>Model
+        <label id="s_modelWrap">Model
           <input type="text" id="s_model" />
         </label>
         <label>Standing instruction
@@ -1178,7 +1180,9 @@
 
     const isAI = author => author.endsWith(AI_SUFFIX);
     const myAI = () => me + AI_SUFFIX;
-    const aiReady = () => !!(settings.kind && settings.model && (settings.key || settings.kind === 'openai'));
+    // (The browser's own model needs no key and has no choice of model: it is there or it is not.)
+    const builtIn = () => globalThis.LanguageModel || null;
+    const aiReady = () => settings.kind === 'nano' ? !!builtIn() : !!(settings.kind && settings.model && (settings.key || settings.kind === 'openai'));
 
     function valid(n) {
       return n && typeof n === 'object'
@@ -2557,7 +2561,40 @@
       return messages;
     }
 
+    // The browser's own model. Everything, what goes in and what it writes, shares one small
+    // window (some 9000 tokens), so a long line of conversation is given from as far back as
+    // fits with room left to answer: the oldest messages are the ones left out.
+    async function completeBuiltIn(messages) {
+      const LM = builtIn();
+      if (!LM) throw new Error('this browser offers no built-in model to a page');
+      const out = [{ type: 'text', languages: ['en'] }];
+      let kept = messages.slice();
+      for (;;) {
+        const last = kept[kept.length - 1];
+        const first = { initialPrompts: [...(settings.system ? [{ role: 'system', content: settings.system }] : []), ...kept.slice(0, -1)] };
+        let session = null, full = false;
+        try {
+          try { session = await LM.create({ ...first, expectedOutputs: out }); }
+          catch (e) { if (e?.name === 'QuotaExceededError') throw e; session = await LM.create(first); }
+          const room = session.contextWindow ?? session.inputQuota, used = session.contextUsage ?? session.inputUsage;
+          const measure = session.measureContextUsage || session.measureInputUsage;
+          const need = measure ? await measure.call(session, last.content).catch(() => 0) : 0;
+          if (room && (used + need) > room * 0.7) full = true;
+          else return (await session.prompt(last.content)).trim();
+        } catch (e) {
+          if (e?.name !== 'QuotaExceededError') throw e;
+          full = true;
+        } finally { try { session?.destroy(); } catch {} }
+        if (full) {
+          if (kept.length <= 1) throw new Error('this message alone is more than the browser\'s model can take in');
+          kept = kept.slice(Math.max(1, Math.ceil((kept.length - 1) / 3)));
+          while (kept.length > 1 && kept[0].role !== 'user') kept = kept.slice(1);
+        }
+      }
+    }
+
     async function complete(messages) {
+      if (settings.kind === 'nano') return completeBuiltIn(messages);
       if (settings.kind === 'anthropic') {
         const res = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
@@ -4283,6 +4320,20 @@
     function syncSettingsForm() {
       $('s_aiFields').hidden = !settings.kind;
       $('s_baseWrap').hidden = settings.kind !== 'openai';
+      const nano = settings.kind === 'nano';
+      $('s_keyWrap').hidden = $('s_modelWrap').hidden = nano;
+      $('s_nanoNote').hidden = !nano;
+      if (nano) {
+        const note = $('s_nanoNote');
+        note.textContent = builtIn()
+          ? 'Runs on this machine: no key, and nothing is sent anywhere. It is a small model with a small memory, so on a long line it reads only the most recent messages.'
+          : 'This browser offers no built-in model to this page. In Chrome, enable chrome://flags/#optimization-guide-on-device-model (Enabled BypassPerfRequirement) and chrome://flags/#prompt-api-for-gemini-nano, then relaunch (from Chrome 154 the one flag is chrome://flags/#prompt-api).';
+        builtIn()?.availability?.({ expectedOutputs: [{ type: 'text', languages: ['en'] }] }).then(a => {
+          if (settings.kind !== 'nano') return;
+          if (a === 'unavailable') note.textContent = 'This machine does not meet what the browser\'s model needs.';
+          else if (a !== 'available') note.textContent += ' It has not been fetched yet: the first answer waits for a one-time download of about 4 GB.';
+        }, () => {});
+      }
     }
 
     Object.entries(fields).forEach(([key, id]) => {
