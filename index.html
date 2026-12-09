@@ -4461,7 +4461,7 @@
       feed.onmessage = () => {
         const go = () => {
           if (editing || $('settings').open || finding || asking) return setTimeout(go, 1000); // not in the middle of a change, a search, or a note to my assistant
-          if (tasks.some(t => t.answer === undefined)) return setTimeout(go, 1000); // nor while a request is out
+          if (tasks.some(t => t.answer === undefined && Date.now() - t.t < 90_000)) return setTimeout(go, 1000); // nor while a request is freshly out (one never answered does not hold the page for good)
           try { sessionStorage.setItem(KEPT, JSON.stringify({ path: location.pathname, draft: input.value, caret: input.selectionEnd, y: scrollY, slot, quoting, events: composeRecorder.session().events.slice(-20000) })); } catch {}
           location.reload();
         };
