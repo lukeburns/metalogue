@@ -595,8 +595,6 @@
       animation: breathe 1.6s ease-in-out infinite;
     }
     .pending > .dot { vertical-align: middle; margin-right: 0.6rem; }
-    .pending .live { white-space: pre-wrap; letter-spacing: normal; }
-    .pending .live:not(:empty) + .dots { margin-left: 0.3rem; }
     @keyframes breathe { 50% { opacity: 0.35; } }
 
     /* ==================== THE INPUT ==================== */
@@ -2638,11 +2636,20 @@
     // What my AI has written so far of a reply it is still writing, by the message it answers
     // (only a model that writes as it goes fills this: the browser's own).
     const writingNow = new Map();
+    // It is drawn as anyone's writing is: the words so far with a caret after them, under its mark.
+    let aiDraft = null; // { el, caret }
     function showWriting(parentId, text) {
       writingNow.set(parentId, text);
-      const live = document.querySelector('#horizon .pending.mine .live');
-      if (!live) { render(); return; }
-      if (nodes.has(parentId) && tailOf(parentId) === head) live.textContent = text;
+      if (!nodes.has(parentId) || tailOf(parentId) !== head) return;
+      if (!aiDraft) {
+        aiDraft = { el: el('div', 'draft'), caret: el('span', 'caret') };
+        const m = el('span', 'marks'), d = dot({ id: me, ai: true, of: me });
+        d.style.setProperty('--c', 'var(--now)');
+        m.append(d);
+        aiDraft.el.append(m);
+      }
+      drawWriting(aiDraft.el, aiDraft.caret, { v: text, s: text.length, e: text.length, dir: 'none' });
+      if (!aiDraft.el.isConnected) render();
     }
     // (`beside`: the reply is to stand beside this message, as a line of its own, not after the end of mine)
     async function summon(parentId, beside = null) {
@@ -3843,9 +3850,9 @@
       });
       // An AI at work on a reply here: someone else's, then mine. Drawn as its diamond, breathing.
       const composer = (who, mine) => {
-        const so = mine ? [...writingNow].find(([k]) => nodes.has(k) && tailOf(k) === head)?.[1] : '';
-        const row = el('div', 'pending' + (mine ? ' mine' : ''));
-        row.append(el('span', 'live', so || ''), el('span', 'dots', '···'));
+        // (once my own has words to show, they are shown as writing; until then, and for anyone else's, the sign that one is at work)
+        if (mine && aiDraft && [...writingNow].some(([k, v]) => v && nodes.has(k) && tailOf(k) === head)) { horizon.append(aiDraft.el); return; }
+        const row = el('div', 'pending', '···');
         const d = dot({ id: who.id, ai: true, of: who.ai ? who.of : who.id });
         if (mine) d.style.setProperty('--c', 'var(--now)');
         row.prepend(d);
