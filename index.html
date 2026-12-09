@@ -757,14 +757,14 @@
       <div id="keepRow" class="keep-row">
         <button type="button" id="keepBtn" class="link-btn" title="where this dialogue will live" aria-expanded="false"></button>
         <div id="keepPanel" class="keep-panel" hidden>
-          <h4>Kept in</h4>
-          <label title="a dialogue always lives in the browsers of the people in it"><input type="checkbox" checked disabled /> <span>Our browsers</span></label>
-          <div id="keepList"></div>
-          <input type="text" id="keepAdd" placeholder="add a relay: wss://…" spellcheck="false" autocomplete="off" />
           <h4>Read by</h4>
           <label title="encrypted under the dialogue's address: whoever has the link can read it, and nobody else, wherever it is kept"><input type="radio" name="keepWho" id="keepLink" checked /> <span>Anyone with the link</span></label>
           <label id="keepMineRow" title="a room of its own for you and your assistant: its key is in no link, so the link opens nothing"><input type="radio" name="keepWho" id="keepMine" /> <span>Only me and my assistant</span><span class="state" id="keepMineState"></span></label>
           <label class="unbuilt"><input type="radio" name="keepWho" disabled /> <span>Only people I name</span><span class="state">soon</span></label>
+          <h4>Kept in</h4>
+          <label title="a dialogue always lives in the browsers of the people in it"><input type="checkbox" checked disabled /> <span>Our browsers</span></label>
+          <div id="keepList"></div>
+          <input type="text" id="keepAdd" placeholder="add a relay: wss://…" spellcheck="false" autocomplete="off" />
         </div>
       </div>
       <div class="composer-footer">
@@ -3867,7 +3867,8 @@
     function drawKeep() {
       const now = keptOf(ROOM), states = held ? held.state() : [];
       const priv = privs[ROOM], mineOnly0 = !!priv && (priv.with || []).length > 0 && (priv.with || []).every(id => (settings.vouched || []).includes(id));
-      $('keepBtn').textContent = `${['our browsers', ...now.map(relayName)].join(' + ')} · ${priv ? (mineOnly0 ? 'only me and my assistant' : (priv.with || []).length === 1 ? 'only the two of us' : `only ${(priv.with || []).length + 1} named`) : 'anyone with the link'}`;
+      const who = priv ? (mineOnly0 ? 'only me and my assistant' : (priv.with || []).length === 1 ? 'only the two of us' : `only ${(priv.with || []).length + 1} named`) : 'anyone with the link';
+      $('keepBtn').textContent = `${who} · ${['our browsers', ...now.map(relayName)].join(' + ')}`; // (the two answers: who can read it, where it is kept)
       { const fresh = HOME && !nodes.size;
         $('keepLink').checked = !priv;
         $('keepMine').checked = mineOnly0;
@@ -3875,12 +3876,15 @@
         $('keepMine').disabled = !fresh ? !mineOnly0 : !keyedAssistants().length;
         $('keepMineRow').classList.toggle('unbuilt', $('keepMine').disabled);
         $('keepMineState').textContent = fresh && !keyedAssistants().length ? 'no assistant of yours is known yet' : ''; } // (the two answers: where it is kept, who can read it)
+      $('keepAdd').hidden = mineOnly0;
       if ($('keepPanel').hidden) return;
       $('keepList').replaceChildren(...offered().map(u => {
         const row = el('label'), box = el('input'), st = states.find(x => x.url === u);
         row.title = 'a relay: keeps the dialogue, encrypted, so it is there when no one else is. Unticking stops writing there. "erase" asks it to delete what it holds, then asks what it still gives out.';
         box.type = 'checkbox';
         box.checked = now.includes(u);
+        box.disabled = mineOnly0; // (a dialogue for me and my assistant alone stays off relays: there is no one else to keep it for)
+        if (mineOnly0) row.classList.add('unbuilt');
         box.addEventListener('change', () => { erased.delete(ROOM + ' ' + u); setKept(box.checked ? [...keptOf(ROOM), u] : keptOf(ROOM).filter(x => x !== u)); });
         row.append(box, el('span', '', relayName(u)));
         const state = el('span', 'state' + (st && st.refused ? ' bad' : ''), !st ? '' : st.refused ? 'refuses: ' + st.refused.slice(0, 40) : st.ready ? (st.has ? `holds ${st.has}` : 'holds none') : 'connecting…');
@@ -3934,7 +3938,7 @@
       // (private rooms made for a dialogue that was never begun are let go)
       for (const [room, p] of Object.entries(privs)) if (p.fresh && room !== ROOM && !localStorage.getItem(`dialogue:tree:${room}`)) delete privs[room];
       if (HOME && !nodes.size) {
-        keep(ROOM, relayList((settings.keepOn || []).join(' ')));
+        keep(ROOM, settings.readBy === 'mine' && keyedAssistants().length ? [] : relayList((settings.keepOn || []).join(' ')));
         // (a new dialogue is for me and my assistant alone if that is what I chose last: a fresh key, in no link)
         if (settings.readBy === 'mine' && keyedAssistants().length) privs[ROOM] = { secret: Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join(''), with: keyedAssistants(), t: Date.now(), fresh: true };
         rehold();
