@@ -2646,8 +2646,8 @@
         // while with no word from it, it is given up on, and that is said, not left looking like nothing.)
         const stop = new AbortController();
         if (opts.signal) { if (opts.signal.aborted) stop.abort(); else opts.signal.addEventListener('abort', () => stop.abort(), { once: true }); } // (and it is stopped when I say stop)
-        let heard = Date.now();
-        const watch = setInterval(() => { if (Date.now() - heard > 45000) stop.abort(); }, 1000);
+        let heard = Date.now(), begun = false; // (its first word may be long in coming, while it reads what it was given: that is allowed twice the time)
+        const watch = setInterval(() => { if (Date.now() - heard > (begun ? 45000 : 90000)) stop.abort(); }, 1000);
         first.signal = stop.signal;
         try {
           try { session = await LM.create({ ...first, expectedOutputs: out }); }
@@ -2660,12 +2660,12 @@
           else {
             // (written out as it comes, so it can be watched)
             let text = '';
-            for await (const chunk of session.promptStreaming(last.content, { signal: stop.signal, ...(opts.constraint ? { responseConstraint: opts.constraint } : {}) })) { heard = Date.now(); text += chunk; onText?.(text); }
+            for await (const chunk of session.promptStreaming(last.content, { signal: stop.signal, ...(opts.constraint ? { responseConstraint: opts.constraint } : {}) })) { heard = Date.now(); begun = true; text += chunk; onText?.(text); }
             return text.trim();
           }
         } catch (e) {
           if (opts.signal?.aborted) throw new Error('stopped');
-          if (stop.signal.aborted) throw new Error('the browser\'s model went quiet for 45 seconds and was given up on (if it is still being fetched, try again in a while; otherwise reload the page)');
+          if (stop.signal.aborted) throw Object.assign(new Error('the browser\'s model went quiet and was given up on (if it is still being fetched, try again in a while; otherwise reload the page)'), { quiet: true });
           if (e?.name !== 'QuotaExceededError') throw e;
           full = true;
         } finally { clearInterval(watch); try { session?.destroy(); } catch {} }
@@ -3005,6 +3005,8 @@
           const had = so.trimEnd(), whole = ranOn && !signal?.aborted ? [had + '}'].find(t => stepIn(t) && (() => { try { JSON.parse(t); return true; } catch { return false; } })()) : null;
           if (whole) { raw = whole; did.push('ran on after its step; closed for it'); }
           else if (ranOn && !signal?.aborted && ++ranOns <= 2) { did.push('ran on without ending (' + (/"\s*$/.test(had) || /[}\]]$/.test(had) ? 'after' : 'inside') + ' ' + ((had.match(/"(\w+)"\s*:\s*"?[^"]*$/) || had.match(/"(\w+)"\s*:\s*"(?:[^"\\]|\\.)*"?\s*$/) || [])[1] || 'its step') + '); cut off'); messages.push({ role: 'assistant', content: '{}' }, { role: 'user', content: 'Your last step ran on without ending and was cut off. Reply with one short JSON object. For sub, give as "old" only the one line to change.' }); continue; }
+          // (Gone quiet part way through a step, which is how running on can look when blanks are not passed along: asked again, the same way.)
+          else if (e?.quiet && !signal?.aborted && ++ranOns <= 2) { did.push('went quiet; asked again'); messages.push({ role: 'assistant', content: '{}' }, { role: 'user', content: 'Your last step did not finish. Reply with one short JSON object. For sub, give as "old" only the one line to change.' }); continue; }
           else if (wrote) break; else throw e; // (what it had written is kept)
         } finally { signal?.removeEventListener('abort', off); }
         const step = stepIn(raw || '');
