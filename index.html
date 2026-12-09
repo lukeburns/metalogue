@@ -2763,7 +2763,7 @@
         + `addEventListener('unhandledrejection',e=>say('unhandled rejection: '+(e.reason&&e.reason.message||e.reason)));`
         + `const ce=console.error;console.error=(...a)=>{say('console.error: '+a.join(' '));ce.apply(console,a)};`
         + `const L=new Set(),W=/^(click|dblclick|mouse|pointer|key|touch|input|change|submit|wheel|drag)/,al=EventTarget.prototype.addEventListener;EventTarget.prototype.addEventListener=function(t,...r){if(W.test(t))L.add(t);return al.call(this,t,...r)};`
-        + `addEventListener('load',()=>setTimeout(()=>{const b=document.body;for(const e of [window,document,...document.querySelectorAll('*')])for(const t of ['click','mouseover','mousemove','keydown','input','change','submit'])if(e['on'+t])L.add(t);parent.postMessage({T:${JSON.stringify(token)},listens:[...L],errors:out,title:document.title,text:(b?b.innerText:'').replace(/\\s+/g,' ').trim().slice(0,160),elements:document.querySelectorAll('body *').length,controls:document.querySelectorAll('button,input,select,textarea,a').length,animations:document.getAnimations?document.getAnimations().length:0},'*')},600))})()<\/script>`;
+        + `addEventListener('load',()=>setTimeout(()=>{const b=document.body;for(const e of [window,document,...document.querySelectorAll('*')])for(const t of ['click','mouseover','mousemove','keydown','input','change','submit'])if(e['on'+t])L.add(t);if(![...L].some(t=>/^(click|mouse|pointer|touch)/.test(t)))for(const x of document.querySelectorAll('button,input[type=button]'))if(!x.closest('form'))say('the button "'+(x.innerText||x.value||'').trim().slice(0,40)+'" does nothing when pressed: no script listens for its click');parent.postMessage({T:${JSON.stringify(token)},listens:[...L],errors:out,title:document.title,text:(b?b.innerText:'').replace(/\\s+/g,' ').trim().slice(0,160),elements:document.querySelectorAll('body *').length,controls:document.querySelectorAll('button,input,select,textarea,a').length,animations:document.getAnimations?document.getAnimations().length:0},'*')},600))})()<\/script>`;
       return new Promise(done => {
         const frame = document.createElement('iframe');
         frame.setAttribute('sandbox', 'allow-scripts');
@@ -2850,7 +2850,7 @@
       const missing = [...new Set([...check.said.matchAll(/does not exist: ([\w.-]+)/g)].map(m => m[1]))].filter(n => NAME.test(n));
       const other = (check.said.match(/^- /gm) || []).length > missing.length;
       return (missing.length ? 'Do not rewrite index.html for that: write ' + missing.map(n => 'the file ' + n).join(', then ') + ' now, with {"do":"write","path":"' + missing[0] + '","content":"..."}.' : '')
-        + (other ? (missing.length ? ' Then fix' : 'Fix') + ' the other problem by writing index.html again, whole, with that put right.' : '');
+        + (other ? (missing.length ? ' Then fix' : 'Fix') + ' the other problem by writing again, whole, the file that has it: index.html, or the script if the script is what is missing something.' : '');
     }
     async function act(parentId, onShow, commit) {
       const path = lineage(parentId), own = myAI();
