@@ -820,7 +820,15 @@ function arrive(link, why) {
       // Coming along is silent: moving between rooms asks nothing of the model. It is told where
       // it is, and how the conversation got there, only when someone writes.
       await enter(link, () => link === wanted);
-      if (session) session.unannounced = why;
+      if (session) {
+        session.unannounced = why;
+        // They have often written already by the time I get there: finding the room and being
+        // handed its tree takes some seconds. What they wrote in the last few minutes and nobody
+        // has answered is not history: it is what they opened the dialogue to say, and I am told of it.
+        const s = session, late = [...s.nodes.values()].filter(n => n.author === s.visit && !n.revises && !n.retire && !n.reopen && !n.vouch && !n.move
+          && Date.now() - n.t < 10 * 60_000 && !childrenOf(s, n.id).length && !s.told.has(n.id) && !s.inbox.includes(n));
+        if (late.length) { s.inbox.push(...late.sort((a, b) => a.t - b.t)); tell(s); }
+      }
     } catch (err) {
       console.error('could not arrive:', err.message);
     }

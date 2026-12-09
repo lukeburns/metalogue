@@ -625,6 +625,9 @@
       background: var(--bg);
     }
 
+    /* (while a message is being changed in place, the reply box does not ride over the page: in a long message the words being typed would be behind it) */
+    body.changing .composer { position: static; }
+
     /* a dialogue not yet begun: only the box, in the middle of the page */
     body.fresh main { justify-content: center; padding-top: 0; padding-bottom: 14vh; }
     body.fresh #spine, body.fresh .horizon-rule, body.fresh #horizon { display: none; }
@@ -4125,6 +4128,7 @@
         if (row.parentNode !== home) { fresh ? $('replyInput').after(row) : home.prepend(row); try { drawKeep(); } catch {} } }
       const refocus = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;
       if (editing && !nodes.has(editing)) editing = null;
+      document.body.classList.toggle('changing', !!editing);
       // (where my thread ends in a message gathered into another, I am reading the one that gathered it)
       if (cursor === null && head !== null && !slot) { const p = lineage(head); if (p.length && p[p.length - 1].id !== head) cursor = p[p.length - 1].id; }
       syncAddress();
