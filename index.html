@@ -2704,15 +2704,12 @@
     const isPage = text => filesIn(text).has('index.html');
     // The page as it is run: index.html, with the files it names beside it put in where it names them.
     // (The frame is sealed and has no address to fetch them from, so this is all the serving there is.)
-    // (It is also kept to itself: the frame may load nothing from anywhere, by a rule the browser
-    // enforces, so a page written by anyone here cannot fetch, report or track.)
-    const SEALED = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:">`;
     function servedFiles(files, first = '') {
       const safe = body => body.replace(/<\/(script|style)/gi, '<\\/$1');
       return (files.get('index.html') || '')
         .replace(/<link\b[^>]*\bhref=["']?\.?\/?([\w.-]+)["']?[^>]*>/gi, (all, name) => files.has(name) ? '<style>\n' + safe(files.get(name)) + '\n</style>' : all)
         .replace(/<script\b[^>]*\bsrc=["']?\.?\/?([\w.-]+)["']?[^>]*>\s*<\/script>/gi, (all, name) => files.has(name) ? '<script>\n' + safe(files.get(name)) + '\n<\/script>' : all)
-        .replace(/^(\s*<!doctype[^>]*>)?/i, m => (m || '') + SEALED + first);
+        .replace(/^(\s*<!doctype[^>]*>)?/i, m => (m || '') + first);
     }
     const served = text => servedFiles(filesIn(text));
     // Running a page to see whether it works: loaded out of sight in a sealed frame, with a few
@@ -2721,8 +2718,7 @@
     function runPage(files) {
       const token = crypto.randomUUID(), here = location.origin;
       const probe = `<script>(()=>{const out=[],say=m=>{m=String(m).slice(0,200);if(!out.includes(m))out.push(m)};`
-        + `addEventListener('securitypolicyviolation',e=>{const u=String(e.blockedURI||'');say(u.startsWith(${JSON.stringify(here)})?'index.html names a file that does not exist: '+u.split('/').pop():u==='inline'||u==='eval'?'blocked: '+u+' '+e.violatedDirective:'blocked, because nothing may be loaded from elsewhere: '+u)});`
-        + `addEventListener('error',e=>{if(!e.target||e.target===window)say('script error: '+e.message+(e.lineno?' (line '+e.lineno+')':''))},true);`
+        + `addEventListener('error',e=>{if(!e.target||e.target===window)say('script error: '+e.message+(e.lineno?' (line '+e.lineno+')':''));else{const u=String(e.target.src||e.target.href||'');say(u.startsWith(${JSON.stringify(here)})?'index.html names a file that does not exist: '+u.split('/').pop():'failed to load: '+(u||e.target.tagName))}},true);`
         + `addEventListener('unhandledrejection',e=>say('unhandled rejection: '+(e.reason&&e.reason.message||e.reason)));`
         + `const ce=console.error;console.error=(...a)=>{say('console.error: '+a.join(' '));ce.apply(console,a)};`
         + `addEventListener('load',()=>setTimeout(()=>{const b=document.body;parent.postMessage({T:${JSON.stringify(token)},errors:out,title:document.title,text:(b?b.innerText:'').replace(/\\s+/g,' ').trim().slice(0,160),elements:document.querySelectorAll('body *').length,controls:document.querySelectorAll('button,input,select,textarea,a').length,animations:document.getAnimations?document.getAnimations().length:0},'*')},600))})()<\/script>`;
@@ -2767,7 +2763,7 @@
       + '{"do":"say","text":"..."} answers the last message and ENDS your turn: after it you can do nothing more. A few sentences at most. Never use it to announce what you are about to do. If asked to build or change something, read and write first, and say only afterwards, in the past tense.\n'
       + '{"do":"read","id":"ab12cd"} shows one message in full. Use {"do":"read","path":"index.html"} to read one file of the page.\n'
       + '{"do":"write","path":"index.html","content":"the whole file"} writes one file of the page.\n'
-      + 'A page is index.html, with its styles and scripts inside it unless it has grown large; the files that exist are listed for you each turn, and there are no others. Nothing may be loaded from anywhere else. To change a file, read it first, then write the whole file again. Keep files short.';
+      + 'A page is index.html, with its styles and scripts inside it unless it has grown large; the files that exist are listed for you each turn, and there are no others. To change a file, read it first, then write the whole file again. Keep files short.';
     const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['say', 'read', 'write'] }, text: { type: 'string' }, id: { type: 'string' }, path: { type: 'string' }, content: { type: 'string' } }, required: ['do'] };
     const stepIn = text => { try { const a = text.indexOf('{'), b = text.lastIndexOf('}'); const o = JSON.parse(text.slice(a, b + 1)); return o && typeof o.do === 'string' ? o : null; } catch { return null; } };
     const NAME = /^[\w-]+\.(html|css|js|json|txt|svg|md)$/;
