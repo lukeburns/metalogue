@@ -864,19 +864,9 @@
 
       <h2>Experiments</h2>
       <p class="hint">Things being tried. Each can be switched off.</p>
-      <label class="check"><input type="checkbox" id="x_room" /> Talk in rooms: a message joins the line I am in, whoever else has written; only "fork" starts another line</label>
-      <label class="check"><input type="checkbox" id="x_nav" /> Move through the tree with the arrow keys; the lines beside mine are shown faded, left and right of where they leave (in place of the switcher, the stubs and the columns)</label>
-      <label class="check"><input type="checkbox" id="x_author" /> Show whose each message is, in a colour worked out from their key: a rule down its left edge, and its point on the map</label>
-      <label class="check"><input type="checkbox" id="x_select" /> Select a run of messages (Shift with up and down, or Shift with a click), and move it: carry it to another message and place it there as a branch</label>
       <label class="check"><input type="checkbox" id="x_home" /> On retiring a branch, go back to the branch I was in before it (or, failing that, the leftmost one still open)</label>
-      <label class="check"><input type="checkbox" id="x_ask" /> Ask my assistant with Cmd+P: a request sent to it alone, signed, and kept out of the dialogue; it answers the same way, and may offer a place to go</label>
-      <label class="check"><input type="checkbox" id="x_find" /> Find with Cmd+L (or Cmd+K): type to narrow to the branches and messages holding those words, lit on the map; Enter goes there</label>
       <label class="check"><input type="checkbox" id="x_head" /> Pin the opening words of the branch I am reading at the top, once its first message has scrolled away</label>
       <label class="check"><input type="checkbox" id="x_bars" /> On the map a message is a short upright bar, and a rewritten one is a bar for each version, side by side, its column widened to hold them</label>
-      <label class="check"><input type="checkbox" id="x_altmap" /> With Alt, the left and right arrows cross to the line in the next column of the map, whether or not it is beside the message I am on (and never open an empty place)</label>
-      <label class="check"><input type="checkbox" id="x_quote" /> Quote by selecting: select words in a message, and my next message carries them</label>
-      <label class="check"><input type="checkbox" id="x_map" /> A map of the tree, at the right edge</label>
-      <label class="check"><input type="checkbox" id="x_beside" /> Show the other replies beside each message I pass</label>
 
       <div class="dialog-footer"><button class="link-btn">done</button></div>
     </form>
@@ -975,6 +965,9 @@
       { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keepOn: [], readBy: 'link', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
       store.get('dialogue:settings', {})
     );
+    // No longer experiments: these are how the page works, and are on whatever was once chosen.
+    // (The switches are still read through the code; they have left Settings.)
+    for (const k of ['xMap', 'xBeside', 'xRoom', 'xQuote', 'xNav', 'xAltMap', 'xSelect', 'xAuthor', 'xFind', 'xAsk']) settings[k] = true;
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
 
     const nodes = new Map();
@@ -4173,7 +4166,7 @@
     // ───────────────────────── settings ─────────────────────────
     const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
     const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
-    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xMap: 'x_map', xBeside: 'x_beside', xRoom: 'x_room', xQuote: 'x_quote', xNav: 'x_nav', xAltMap: 'x_altmap', xSelect: 'x_select', xAuthor: 'x_author', xBars: 'x_bars', xHead: 'x_head', xFind: 'x_find', xAsk: 'x_ask', xHome: 'x_home' };
+    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xBars: 'x_bars', xHead: 'x_head', xHome: 'x_home' };
 
     function syncSettingsForm() {
       $('s_aiFields').hidden = !settings.kind;
