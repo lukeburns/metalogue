@@ -3411,7 +3411,9 @@
     let shapeMemo = null;
     function shapeOf(id) {
       const here = others().filter(p => p.ai), key = nodes.size + ':' + here.map(p => p.id).sort().join() + ':' + (aiReady() ? 1 : 0);
-      if (!shapeMemo || shapeMemo.key !== key) {
+      // (worked out again whenever what is known changes: a message, who is here, who I am, or a vouching mark whose signature has now been checked, which rebuilds the index without adding a message)
+      const known = index();
+      if (!shapeMemo || shapeMemo.key !== key || shapeMemo.known !== known || shapeMemo.me !== me) {
         const wearer = (a, of) => { const sure = index().vouched?.get(a); return sure && sure.size ? (sure.has(me) ? me : [...sure].sort()[0]) : of || a; };
         const worn = new Map(); // agent -> whose colour it wears
         for (const p of here) worn.set(p.id, wearer(p.id, p.of));
@@ -3420,7 +3422,7 @@
         const groups = new Map(), map = new Map();
         for (const [a, w] of worn) groups.set(w, [...(groups.get(w) || []), a]);
         for (const ids of groups.values()) for (const [a, shape] of shapesFor(ids)) map.set(a, shape);
-        shapeMemo = { key, map };
+        shapeMemo = { key, map, known, me };
       }
       return shapeMemo.map.get(id) || shapesFor([id]).get(id);
     }
@@ -4187,6 +4189,7 @@
         if (head && nodes.has(head)) walk(head, { scroll: true }); else { following = null; render(); }
       });
       meBtn.append(dot({ id: me, ai: false }), el('span', 'you-word', 'you'));
+      meBtn.firstChild.removeAttribute('title');
       meBtn.title = following ? 'you · stop following and stay here' : 'you · show where you stand';
       meBtn.setAttribute('aria-label', meBtn.title);
       people.append(meBtn);
@@ -4199,6 +4202,7 @@
           if (p.head && nodes.has(p.head)) setHead(p.head, { scroll: true }); else render();
         });
         b.append(dot(p));
+        b.firstChild.removeAttribute('title'); // (the button says what pressing it does)
         b.title = isFollowed ? 'stop following' : p.ai ? 'go where this agent is and move with it' : 'go where they are and move with them';
         b.setAttribute('aria-label', b.title);
         people.append(b);
