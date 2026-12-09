@@ -2598,9 +2598,16 @@
         const last = kept[kept.length - 1];
         const first = { initialPrompts: [...(system ? [{ role: 'system', content: system }] : []), ...kept.slice(0, -1)] };
         let session = null, full = false;
+        // (It can go quiet with no error: a model still being fetched, or one that has stopped. After a
+        // while with no word from it, it is given up on, and that is said, not left looking like nothing.)
+        const stop = new AbortController();
+        let heard = Date.now();
+        const watch = setInterval(() => { if (Date.now() - heard > 45000) stop.abort(); }, 1000);
+        first.signal = stop.signal;
         try {
           try { session = await LM.create({ ...first, expectedOutputs: out }); }
-          catch (e) { if (e?.name === 'QuotaExceededError') throw e; session = await LM.create(first); }
+          catch (e) { if (e?.name === 'QuotaExceededError' || stop.signal.aborted) throw e; session = await LM.create(first); }
+          heard = Date.now();
           const room = session.contextWindow ?? session.inputQuota, used = session.contextUsage ?? session.inputUsage;
           const measure = session.measureContextUsage || session.measureInputUsage;
           const need = measure ? await measure.call(session, last.content).catch(() => 0) : 0;
@@ -2608,13 +2615,14 @@
           else {
             // (written out as it comes, so it can be watched)
             let text = '';
-            for await (const chunk of session.promptStreaming(last.content, opts.constraint ? { responseConstraint: opts.constraint } : undefined)) { text += chunk; onText?.(text); }
+            for await (const chunk of session.promptStreaming(last.content, { signal: stop.signal, ...(opts.constraint ? { responseConstraint: opts.constraint } : {}) })) { heard = Date.now(); text += chunk; onText?.(text); }
             return text.trim();
           }
         } catch (e) {
+          if (stop.signal.aborted) throw new Error('the browser\'s model went quiet for 45 seconds and was given up on (if it is still being fetched, try again in a while; otherwise reload the page)');
           if (e?.name !== 'QuotaExceededError') throw e;
           full = true;
-        } finally { try { session?.destroy(); } catch {} }
+        } finally { clearInterval(watch); try { session?.destroy(); } catch {} }
         if (full) {
           if (opts.whole) throw new Error('this has grown past what the browser\'s model can hold at once');
           if (kept.length <= 1) throw new Error('this message alone is more than the browser\'s model can take in');
