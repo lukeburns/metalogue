@@ -2220,6 +2220,7 @@
     let presence = null;
     let sendNodes = null;
     let sendDraftTo = null;
+    let sendPage = null; // what a running page says to the same page running for others here (see pageRoom)
     let netState = 'connecting';
 
     // The relays keeping this room, if any (see hold.mjs). They are given the events I hold, and the bindings of their keys.
@@ -2374,6 +2375,9 @@
         const draftAction = r.makeAction('draft');
         sendDraftTo = (data, opts) => draftAction.send(into(data), opts ? into(opts) : undefined);
         draftAction.onMessage((data, { userId }) => { if (current()) hearDraft(structuredClone(data), userId); });
+        const pageAction = r.makeAction('page');
+        sendPage = data => pageAction.send(into(data));
+        pageAction.onMessage((data, { userId }) => { if (current()) hearPage(structuredClone(data), userId); });
         const knockAction = r.makeAction('knock');
         sendKnock = (data, opts) => { try { Promise.resolve(knockAction.send(into(data), into(opts))).catch(() => {}); } catch {} };
         knockAction.onMessage((data, { userId }) => { if (current()) hearKnock(structuredClone(data), userId); });
@@ -2811,7 +2815,7 @@
         const hear = e => { if (e.source === frame.contentWindow && e.data && e.data.T === token) end(e.data); };
         const late = setTimeout(() => end({ errors: ['the page did not finish loading within 6 seconds'], text: '', elements: 0, controls: 0, animations: 0 }), 6000);
         addEventListener('message', hear);
-        frame.srcdoc = servedFiles(files, probe);
+        frame.srcdoc = servedFiles(files, probe + ROOM_ALONE);
         document.body.append(frame);
       });
     }
@@ -2874,7 +2878,7 @@
       + '{"do":"say","text":"..."} answers the last message and ENDS your turn: after it you can do nothing more. A few sentences at most. Never use it to announce what you are about to do. If asked to build or change something, read and write first, and say only afterwards, in the past tense.\n'
       + '{"do":"read","id":"ab12cd"} shows one message in full. Use {"do":"read","path":"index.html"} to read one file of the page.\n'
       + '{"do":"write","path":"index.html","content":"the whole file"} writes one file of the page.\n'
-      + 'A page is index.html, with its styles and scripts inside it unless it has grown large; the files that exist are listed for you each turn, and there are no others. To change a file, read it first, then write the whole file again. Keep files short.';
+      + 'A page can be shared live by everyone who has it open: in its script, room.send(data) sends any JSON to the others, room.on("message", (data, from) => {...}) hears what they send, and room.me and room.members are ids. A page is index.html, with its styles and scripts inside it unless it has grown large; the files that exist are listed for you each turn, and there are no others. To change a file, read it first, then write the whole file again. Keep files short.';
     const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['say', 'read', 'write'] }, text: { type: 'string' }, id: { type: 'string' }, path: { type: 'string' }, content: { type: 'string' } }, required: ['do'] };
     const stepIn = text => { try { const a = text.indexOf('{'), b = text.lastIndexOf('}'); const o = JSON.parse(text.slice(a, b + 1)); return o && typeof o.do === 'string' ? o : null; } catch { return null; } };
     const NAME = /^[\w-]+\.(html|css|js|json|txt|svg|md)$/;
@@ -2971,13 +2975,89 @@
       unhear();
       return { text, wrote, lost: wrote && !filesNow().has('index.html') };
     }
+    // A page shared by the people who have it open. A page runs sealed, and of the room it is
+    // handed two things and no more: a channel to the same page running for the others here,
+    // and who they are. Not the dialogue, not anyone's key, and not their names in the room
+    // either: each person is known to a page by a name made for that page alone.
+    //
+    // It is put together as three processes (in @spoon/ix's sense), each holding only its
+    // streams: the page, as far as it speaks; a limit on how much and how fast; and the room's
+    // end, which sends to the others and hears them. What the page may reach is what its
+    // streams are joined to, so to narrow it is to put something between, and to take it back is to end one.
+    const ROOM_SHIM = `<script>(()=>{const H={message:[],members:[]};let me=null,members=[];`
+      + `addEventListener('message',e=>{const m=e.data;if(e.source!==parent||!m||m.R!==1)return;if(m.t==='members'){me=m.me;members=m.members;H.members.forEach(f=>f(members.slice()))}else if(m.t==='msg')H.message.forEach(f=>f(m.d,m.from))});`
+      + `window.room={get me(){return me},get members(){return members.slice()},send:d=>parent.postMessage({R:1,send:d},'*'),on:(k,f)=>{(H[k]||(H[k]=[])).push(f);if(k==='members'&&me)f(members.slice())}};`
+      + `parent.postMessage({R:1,hello:1},'*')})()<\/script>`;
+    // (when a page is only being run to see whether it works, it is alone in its room)
+    const ROOM_ALONE = `<script>window.room={me:'you',members:['you'],send(){},on(k,f){if(k==='members')f(['you'])}}<\/script>`;
+    const pageEars = new Map(); // a page (by its first write) -> { hear, tell }: the room's end of it, while it runs here
+    const aliases = new Map();
+    function aliasFor(k) {
+      return async id => {
+        const key = k + ':' + id;
+        if (!aliases.has(key)) aliases.set(key, [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)))].slice(0, 5).map(b => b.toString(16).padStart(2, '0')).join(''));
+        return aliases.get(key);
+      };
+    }
+    function hearPage(data, userId) {
+      if (!data || typeof data !== 'object' || typeof data.k !== 'string') return;
+      try { if (JSON.stringify(data.d).length > 16_000) return; } catch { return; }
+      pageEars.get(data.k)?.hear({ from: userId, d: data.d });
+    }
+    function pageRoom(k, frame) {
+      const kernel = new Kernel(null);
+      let close;
+      const closed = new Promise(r => { close = r; });
+      const put = (pipe, m) => { try { pipe.write(m); } catch {} }; // (a word for a process that has ended goes nowhere)
+      const page = kernel.spawn(async io => {
+        const hear = e => { if (e.source !== frame.contentWindow || !e.data || e.data.R !== 1) return; put(io.stdout, e.data.hello ? { hello: true } : { d: e.data.send }); };
+        addEventListener('message', hear);
+        (async () => { for (let m; (m = await io.stdin.read()) !== null;) frame.contentWindow?.postMessage({ R: 1, ...m }, '*'); })();
+        await closed;
+        removeEventListener('message', hear);
+        return 0;
+      }, { fs: null });
+      const limit = kernel.spawn(async io => {
+        let n = 0, since = Date.now();
+        for (let m; (m = await io.stdin.read()) !== null;) {
+          if (Date.now() - since > 1000) { n = 0; since = Date.now(); }
+          let size; try { size = JSON.stringify(m).length; } catch { continue; }
+          if (m.hello || (++n <= 30 && size <= 16_000)) put(io.stdout, m); // (thirty a second, sixteen thousand characters each; the rest are dropped)
+        }
+        return 0;
+      }, { fs: null });
+      const end = kernel.spawn(async io => {
+        const alias = aliasFor(k);
+        let said = null;
+        const tell = async () => {
+          const names = await Promise.all([me, ...others().filter(p => !p.ai).map(p => p.id)].map(alias)), word = names.join();
+          if (word !== said) { said = word; put(io.stdout, { t: 'members', me: names[0], members: names }); }
+        };
+        pageEars.set(k, { hear: async ({ from, d }) => put(io.stdout, { t: 'msg', from: await alias(from), d }), tell });
+        for (let m; (m = await io.stdin.read()) !== null;) {
+          if (m.hello) { said = null; await tell(); }
+          else if (sendPage) sendPage({ k, d: m.d }).catch(() => {});
+        }
+        pageEars.delete(k);
+        return 0;
+      }, { fs: null });
+      kernel.connect(page, limit); kernel.connect(limit, end); kernel.connect(end, page);
+      kernel.start();
+      return { key: k, stop: close };
+    }
+    let pageProc = null; // the page running at the right, as those processes
+    function runRoom(k, frame) {
+      if (pageProc && pageProc.key === k) { pageEars.get(k)?.tell(); return; } // (still it: only told if who is here has changed)
+      pageProc?.stop();
+      pageProc = k ? pageRoom(k, frame) : null;
+    }
     let stageV = null, stageTab = 'index.html', stageSrc = false; // the write the panel stands at (null: the last on my line), the file shown there, and whether index.html is shown as its source and not running
     function drawStage() {
       const st = $('stage'), steps = writesOn(head), v = stageStep(steps);
       if (!v) staged = false;
       st.hidden = !staged;
       document.body.classList.toggle('staging', staged);
-      if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } stageV = null; if (stageSaid) publishPresence(); return; }
+      if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } stageV = null; runRoom(null); if (stageSaid) publishPresence(); return; }
       const fs = pageFs(steps), i = steps.indexOf(v);
       const files = filesOf(fs.log.asOf(fs.marks.get(v.id)));
       const changed = new Set(fs.log.log().filter(e => e.meta.node === v.id).map(e => e.path.slice(6)));
@@ -3001,8 +3081,9 @@
       }
       const key = v.id + ':' + shown(v.id).id;
       if (!following) stageLed = false;
+      runRoom(files.has('index.html') ? steps[0].id : null, frame);
       if (stageWord() !== (stageSaid || '')) publishPresence();
-      if (st.dataset.v !== key) { st.dataset.v = key; frame.srcdoc = files.has('index.html') ? servedFiles(files) : '<p style="font:14px system-ui;color:#777;padding:1rem">No index.html yet, so there is nothing to run.</p>'; } // (only a change of what is there runs it again)
+      if (st.dataset.v !== key) { st.dataset.v = key; frame.srcdoc = files.has('index.html') ? servedFiles(files, ROOM_SHIM) : '<p style="font:14px system-ui;color:#777;padding:1rem">No index.html yet, so there is nothing to run.</p>'; } // (only a change of what is there runs it again)
     }
     async function summon(parentId, beside = null) {
       if (!aiReady() || !nodes.has(parentId)) return;
@@ -4897,7 +4978,7 @@
       cameFrom = null;
       notice = '';
       const old = room;
-      room = presence = sendNodes = sendDraftTo = sendCursor = sendKnock = null;
+      room = presence = sendNodes = sendDraftTo = sendPage = sendCursor = sendKnock = null;
       if (held) { held.close(); held = null; }
       rehold = () => {};
       clearCursors();
