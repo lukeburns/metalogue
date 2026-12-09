@@ -6,8 +6,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fork } from 'node:child_process';
 import { createUserIdentity, exportUserIdentity, importUserIdentity } from 'trystero';
-import { signNode, check, keyOf, wellSigned } from './sign.mjs';
+import { signNode, check, keyOf, wellSigned, userIdOf } from './sign.mjs';
 import { read as reading, headsOf } from './reading.mjs';
+import { eventOf, nodeOf, isEvent, E } from './event.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -94,7 +95,69 @@ function childrenOf(s, parent) {
 // What checking each message's signature found (see sign.mjs): 'ok', 'bad', or 'none' for
 // unsigned. Filled in as messages arrive; a message is not told of until it has been checked.
 const proof = new Map();
-const prove = async list => { for (const n of list) if (!proof.has(n.id)) proof.set(n.id, await check(n)); };
+const prove = async list => { for (const n of list) if (!proof.has(n.id)) proof.set(n.id, n.ev ? await E.verify(n.ev) : await check(n)); };
+
+// Events (see event.mjs). What I write is a Nostr event, signed by a key of the Nostr kind that
+// a binding ties to the key I am known by in rooms. What arrives may be a binding, an event, or
+// a message from before events.
+const binds = new Map(); // a Nostr key -> { who, ev }: whose it is, from a binding that held
+const fromEvent = new WeakSet();
+async function unwrap(data) {
+  const out = [];
+  for (const x of data) if (x && x.bind && isEvent(x.bind) && !binds.has(x.bind.pubkey)) {
+    const who = await E.bound(x.bind, userIdOf);
+    if (who) binds.set(x.bind.pubkey, { who, ev: x.bind });
+  }
+  for (const x of data) {
+    if (!x || typeof x !== 'object' || x.bind) continue;
+    if (x.ev) {
+      const b = isEvent(x.ev) && binds.get(x.ev.pubkey), n = b ? nodeOf(x.ev, b.who) : null;
+      if (!n) continue;
+      if (x.trace !== undefined) n.trace = x.trace;
+      fromEvent.add(n);
+      out.push(n);
+    } else if (!/^[0-9a-f]{64}$/.test(x.id)) out.push(x);
+  }
+  return out;
+}
+const wrap = list => {
+  const keys = new Set(list.filter(n => n.ev).map(n => n.ev.pubkey));
+  return [...[...keys].map(k => binds.get(k)).filter(Boolean).map(b => ({ bind: b.ev })), ...list.map(n => (n.ev ? (n.trace ? { ev: n.ev, trace: n.trace } : { ev: n.ev }) : n))];
+};
+// My own key of the Nostr kind, kept with my identity, and its binding.
+let nostr = null;
+async function myNostr() {
+  if (nostr) return nostr;
+  const sg = await mySigner().catch(() => null);
+  if (!sg) return null;
+  const me = await userIdOf(sg.key);
+  let k = kept.nostr;
+  if (!k || typeof k.secret !== 'string' || !isEvent(k.bind) || await E.bound(k.bind, userIdOf) !== me) {
+    const secret = E.newKey();
+    k = { secret, bind: await E.bind(secret, sg.key, sg.sign) };
+    remember({ nostr: k });
+  }
+  const pubkey = E.pubkeyOf(k.secret);
+  binds.set(pubkey, { who: me, ev: k.bind });
+  return (nostr = { secret: k.secret, pubkey, me });
+}
+// Make a message of mine ready to go: it records what I held, becomes an event with the hash
+// of what it says for its id, and is signed. (Without a key of my own it goes the old way.)
+async function seal(s, node) {
+  node.saw = headsOf(s.nodes);
+  const mine = await myNostr().catch(() => null), ev = mine && mine.me === s.me ? eventOf(node, mine.pubkey) : null;
+  if (ev) {
+    node.id = ev.id;
+    node.ev = await E.sign(ev, mine.secret);
+    delete node.over;
+    fromEvent.add(node);
+    proof.set(node.id, 'ok');
+    return node;
+  }
+  const sg = await mySigner().catch(() => null);
+  if (sg) { await signNode(node, sg.key, sg.sign); proof.set(node.id, 'ok'); }
+  return node;
+}
 const unproven = n => proof.get(n.id) === 'ok' ? '' : proof.get(n.id) === 'bad'
   ? '   (ITS SIGNATURE DOES NOT HOLD: it may not be from who it appears to be)'
   : proof.get(n.id) === 'none' ? '   (unsigned: who wrote it cannot be checked)' : '';
@@ -147,6 +210,7 @@ function absorb(s, list) {
     if (typeof n.vouch === 'string' && n.vouch.length <= 64) clean.vouch = n.vouch;
     if (typeof n.move === 'string' && typeof n.to === 'string' && n.move.length <= 64 && n.to.length <= 64) { clean.move = n.move; clean.to = n.to; if (typeof n.upto === 'string' && n.upto.length <= 64) clean.upto = n.upto; }
     if ((Array.isArray(n.saw) && n.saw.length <= 256 && n.saw.every(x => typeof x === 'string' && x.length <= 64))) clean.saw = [...n.saw];
+    if (n.ev && fromEvent.has(n)) clean.ev = n.ev;
     if ((Array.isArray(n.folds) && n.folds.length <= 32 && n.folds.every(x => typeof x === 'string' && x.length <= 64))) clean.folds = [...n.folds];
     if (n.retire === true) clean.retire = true;
     if (n.retire === true && typeof n.since === 'string' && n.since.length <= 64) clean.since = n.since;
@@ -540,10 +604,10 @@ async function join(link) {
   });
 
   const action = room.makeAction('nodes');
-  s.send = (list, target) => action.send(list, target ? { target } : undefined).catch(() => {});
+  s.send = (list, target) => action.send(wrap(list), target ? { target } : undefined).catch(() => {});
   action.onMessage(async data => {
     if (!Array.isArray(data)) return;
-    const added = absorb(s, data);
+    const added = absorb(s, await unwrap(data));
     if (!added.length) return;
     await prove(added);
     if (!s.owner && s.presence) publish(s);
@@ -885,9 +949,7 @@ server.registerTool('say', {
       if (was) {
         const mark = { id: crypto.randomUUID(), parent: end, content: 'Reopened.', author: node.author, t: Date.now(), reopen: true };
         if (s.visit) mark.of = s.visit;
-        mark.saw = headsOf(s.nodes);
-        const sg0 = await mySigner().catch(() => null);
-        if (sg0) { await signNode(mark, sg0.key, sg0.sign); proof.set(mark.id, 'ok'); }
+        await seal(s, mark);
         absorb(s, [mark]);
         await s.send([mark]);
         node.t = Date.now() + 1;
@@ -931,9 +993,7 @@ server.registerTool('say', {
         .filter(place => current(s, place).content.replace(/\s+/g, ' ').includes(probe));
       if (hits.length === 1 && (node.quotes || []).length < 12) node.quotes = [...(node.quotes || []), { id: current(s, hits[0]).id, text: words }];
     }
-    node.saw = headsOf(s.nodes); // what I held when I wrote this
-    const sg = await mySigner().catch(() => null);
-    if (sg) { await signNode(node, sg.key, sg.sign); proof.set(node.id, 'ok'); }
+    await seal(s, node);
     absorb(s, [node]);
     await s.send([node]);
     setHead(s, node.id);

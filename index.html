@@ -851,6 +851,8 @@
     import { createScrubber } from './trace/scrubber.js';
     import { signNode, check, keyOf, wellSigned } from './sign.mjs';
     import { read, headsOf } from './reading.mjs';
+    import { eventOf, nodeOf, isEvent, E } from './event.mjs';
+    import { userIdOf } from './sign.mjs';
 
     // ───────────────────────── the tree ─────────────────────────
     // Append-only set of immutable nodes: { id, parent, content, author, t, revises?, trace? }
@@ -951,7 +953,7 @@
       let found = false;
       for (const n of [...nodes.values()]) {
         if (proof.has(n.id)) continue;
-        proof.set(n.id, await check(n));
+        proof.set(n.id, n.ev ? (n.ev.sig ? await E.verify(n.ev) : 'none') : await check(n));
         found = true;
       }
       proving = false;
@@ -975,6 +977,57 @@
         }
       } catch {}
     }
+
+    // Events (see event.mjs). What I write is a Nostr event: its id is the hash of what it says,
+    // and it is signed by a key of the Nostr kind (secp256k1), which a binding ties to the key I
+    // am known by here.
+    // Whose each Nostr key is: pubkey -> { who, ev }, from bindings that held. Kept on this device.
+    const binds = new Map(store.get('dialogue:binds', []).filter(b => b && typeof b.pubkey === 'string' && typeof b.who === 'string' && isEvent(b.ev)).map(b => [b.pubkey, b]));
+    const keepBinds = () => store.set('dialogue:binds', [...binds.values()].slice(-400));
+    let nostr = null; // my own: { secret, pubkey }
+    const fromEvent = new WeakSet(); // records made here from an event that was in order
+    async function loadNostr() {
+      nostr = null;
+      if (!signer || !me) return;
+      const KEY = `dialogue:nostr:${me}`;
+      let kept = store.get(KEY, null);
+      if (!kept || typeof kept.secret !== 'string' || !isEvent(kept.bind) || await E.bound(kept.bind, userIdOf) !== me) {
+        const secret = E.newKey();
+        kept = { secret, bind: await E.bind(secret, signer.key, signer.sign) };
+        if (await E.bound(kept.bind, userIdOf) !== me) return; // (the key I am known by is not the one I can sign with: write the old way)
+        store.set(KEY, kept);
+      }
+      const pubkey = E.pubkeyOf(kept.secret);
+      binds.set(pubkey, { pubkey, who: me, ev: kept.bind });
+      keepBinds();
+      nostr = { secret: kept.secret, pubkey };
+    }
+    // What arrives from a peer: bindings, events, and messages from before events. Bindings are
+    // checked and learned first; an event becomes the record it stands for if its key is bound
+    // to someone; an old message passes as it is (but may not wear the name of an event).
+    async function unwrap(data) {
+      const out = [];
+      for (const x of data) if (x && x.bind && isEvent(x.bind) && !binds.has(x.bind.pubkey)) {
+        const who = await E.bound(x.bind, userIdOf);
+        if (who) { binds.set(x.bind.pubkey, { pubkey: x.bind.pubkey, who, ev: x.bind }); keepBinds(); }
+      }
+      for (const x of data) {
+        if (!x || typeof x !== 'object' || x.bind) continue;
+        if (x.ev) {
+          const b = isEvent(x.ev) && binds.get(x.ev.pubkey), n = b ? nodeOf(x.ev, b.who) : null;
+          if (!n) continue;
+          if (x.trace !== undefined) n.trace = x.trace;
+          fromEvent.add(n);
+          out.push(n);
+        } else if (!/^[0-9a-f]{64}$/.test(x.id)) out.push(x);
+      }
+      return out;
+    }
+    // ...and what goes out: an event as itself (with how it was typed beside it), and with it the bindings of the keys concerned.
+    const wrap = list => {
+      const keys = new Set(list.filter(n => n.ev).map(n => n.ev.pubkey));
+      return [...[...keys].map(k => binds.get(k)).filter(Boolean).map(b => ({ bind: b.ev })), ...list.map(n => (n.ev ? (n.trace ? { ev: n.ev, trace: n.trace } : { ev: n.ev }) : n))];
+    };
 
     function loadTree() {
       const saved = store.get(TREE_KEY, { nodes: [], head: null });
@@ -1206,6 +1259,7 @@
         if (n.folds !== undefined) clean.folds = [...n.folds];
         if (n.saw !== undefined) clean.saw = [...n.saw];
         if (n.reopen) clean.reopen = true;
+        if (n.ev && fromEvent.has(n)) clean.ev = n.ev; // (the event it was made from, kept to be passed on and checked)
         const trace = n.trace === undefined ? null : cleanTrace(n.trace, n.content);
         if (trace) clean.trace = trace;
         nodes.set(clean.id, clean);
@@ -1547,7 +1601,18 @@
       if (folds && folds.length) node.folds = folds.slice(0, 32);
       node.saw = headsOf(nodes); // what I held when I wrote this: it is by this, not by clocks, that later rules know what I had seen
       if (trace) node.trace = trace;
+      // Mine, and my key of the Nostr kind is ready: it is an event. Its id is the hash of what
+      // it says, had at once; its signature follows before it is sent.
+      const asEvent = nostr && (author === me || author === myAI()) ? eventOf(node, nostr.pubkey) : null;
+      if (asEvent) { node.id = asEvent.id; node.ev = asEvent; delete node.over; fromEvent.add(node); }
       absorb([node]);
+      if (asEvent) {
+        const held = nodes.get(node.id), secret = nostr.secret;
+        E.sign(held.ev, secret).then(() => { proof.delete(held.id); persist(); prove(); broadcast([held]); }, () => {});
+        if (HOME && nodes.size === 1) beFollowed();
+        refreshSide();
+        return node;
+      }
       // Signed, then sent: it goes out carrying its signature. (My AI's words go out under my key too.)
       const held = nodes.get(node.id);
       const mine = author === me || author === myAI();
@@ -1835,7 +1900,7 @@
 
     function broadcast(list, target) {
       if (!sendNodes) return;
-      sendNodes(list, target ? { target } : undefined).catch(() => {});
+      sendNodes(wrap(list), target ? { target } : undefined).catch(() => {});
     }
 
     function publishPresence() {
@@ -1939,7 +2004,7 @@
         me = self.userId;
         identityKnown = true;
         if (!anon) store.set('dialogue:localId', me);
-        if (!anon) Promise.resolve(loadSigner(APP_ID, me)).then(() => { try { keepVouches(); render(); } catch {} }, () => {});
+        if (!anon) Promise.resolve(loadSigner(APP_ID, me)).then(() => loadNostr()).then(() => { try { keepVouches(); render(); } catch {} }, () => {});
 
         const p = r.makeUserState('presence', null);
         presence = { set: v => p.set(into(v)), getAll: () => structuredClone(p.getAll()) };
@@ -1957,9 +2022,11 @@
         const cursorAction = r.makeAction('cursor');
         sendCursor = data => { try { Promise.resolve(cursorAction.send(into(data))).catch(() => {}); } catch {} };
         cursorAction.onMessage((data, { userId }) => { if (current()) hearCursor(structuredClone(data), userId); });
-        action.onMessage(data => {
+        action.onMessage(async data => {
           if (!current() || !Array.isArray(data)) return;
-          const added = absorb(structuredClone(data));
+          const list = await unwrap(structuredClone(data));
+          if (!current()) return; // (I have gone to another dialogue while this was being checked)
+          const added = absorb(list);
           if (!added.length) { if (absorb.mended) render(); return; }
           added.forEach(onArrival);
           refreshSide(); // a dialogue I was invited to appears in the side once it arrives
