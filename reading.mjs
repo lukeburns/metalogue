@@ -21,6 +21,20 @@ export function headsOf(nodes) {
   return [...nodes.values()].filter(n => !pointed.has(n.id)).sort((a, b) => b.t - a.t || (a.id < b.id ? -1 : 1)).slice(0, 256).map(n => n.id);
 }
 
+// What was known to the writers of some messages: everything those messages were made knowing
+// of, themselves included. Returned as a test of one message. A message from before `saw` was
+// recorded is taken to have known whatever carries an earlier clock, as elsewhere.
+export function knowing(nodes, ids) {
+  const seen = new Set(ids), todo = ids.map(id => nodes.get(id)).filter(Boolean);
+  let clock = -Infinity;
+  while (todo.length) {
+    const m = todo.pop();
+    if (m.saw === undefined) clock = Math.max(clock, m.t);
+    for (const id of [m.parent, m.revises, ...(m.saw || [])]) if (id && !seen.has(id)) { seen.add(id); const k = nodes.get(id); if (k) todo.push(k); }
+  }
+  return b => seen.has(b.id) || b.t <= clock;
+}
+
 export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
   const canonOf = new Map();
   for (const n of nodes.values()) {

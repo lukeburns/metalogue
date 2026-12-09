@@ -882,7 +882,7 @@
     import { finalText } from './trace/record.js';
     import { createScrubber } from './trace/scrubber.js';
     import { signNode, check, keyOf, wellSigned } from './sign.mjs';
-    import { read, headsOf } from './reading.mjs';
+    import { read, headsOf, knowing } from './reading.mjs';
     import { eventOf, nodeOf, isEvent, E, KIND } from './event.mjs';
     import { userIdOf } from './sign.mjs';
     import { roomKeys, hold } from './hold.mjs';
@@ -922,6 +922,7 @@
     // Old #room links still work.
     // ROOM, VISIT and HOME change when another dialogue is opened without leaving the page.
     let KEPT_IN_LINK = null; // the relays the address says this room is kept on (see keptOf)
+    let AS = ''; // the state an address fixes: the event (by the start of its id) as of which the thread is to be read
     let READING = ''; // which versions of revised messages the address asks to be read (see readingOf)
     let { ROOM, BASE, QUERY, VISIT, HOME } = (() => {
       const url = new URL(location.href);
@@ -935,12 +936,14 @@
       const room = named;
       const at = (url.searchParams.get('at') || '').trim() || null;
       READING = url.searchParams.get('v') || '';
+      AS = url.searchParams.get('as') || '';
+      url.searchParams.delete('as');
       KEPT_IN_LINK = url.searchParams.get('kept');
       url.searchParams.delete('kept');
       url.searchParams.delete('room');
       url.searchParams.delete('at');
       url.searchParams.delete('v');
-      history.replaceState(null, '', base + encodeURIComponent(room) + (at ? '/' + encodeURIComponent(at) : '') + (READING ? (url.search ? url.search + '&' : '?') + 'v=' + READING : url.search));
+      history.replaceState(null, '', base + encodeURIComponent(room) + (at ? '/' + encodeURIComponent(at) : '') + url.search);
       return { ROOM: room, BASE: base, QUERY: url.search, VISIT: at, HOME: false };
     })();
     // The path for a person's position. The one who began the room needs no id: the room's own
@@ -974,6 +977,7 @@
 
     const nodes = new Map();
     const chosen = new Map(); // place -> the version I prefer to see there
+    const visiting = new Map(); // place -> the version a fixed link I opened shows there; for this visit, over my own choices and not in place of them
     let ix = null; // derived view of the tree, rebuilt after it grows
     let head = null;
     let shiftHeld = false, shiftTimer = null;
@@ -1254,7 +1258,8 @@
       // wrote myself, if I have written one; otherwise the newest. Anyone may rewrite any message,
       // so a rewrite by someone else does not replace my own words in front of me: it is offered.
       const list = versionsOf(place);
-      return list.find(n => n.id === chosen.get(place)) || list.findLast(n => n.author === me) || list[list.length - 1];
+      // (Before any of that, for a visit: the version a fixed link I opened says was being read.)
+      return list.find(n => n.id === visiting.get(place)) || list.find(n => n.id === chosen.get(place)) || list.findLast(n => n.author === me) || list[list.length - 1];
     }
 
     function foldedIn(list) {
@@ -1652,7 +1657,7 @@
     // last thing they wrote and join them whenever they turn up. A step of my own ends the visit.
     // The second part of an address is a person (where they stand) or a message (a place in the
     // tree). A message's id is a UUID, which no person's id looks like.
-    const isNode = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s || '');
+    const isNode = s => /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64})$/.test(s || ''); // (an old id, or an event's)
     const visitFor = at => isNode(at) ? { node: at } : { who: at, placed: false };
     let visit = visitFor(VISIT);
     let identityKnown = false; // until the room confirms who I am, "is this address mine?" can't be answered
@@ -1699,29 +1704,46 @@
       publishPresence();
     }
 
-    // A reading: along the line to a message, which revised messages are being read in a version
-    // other than their newest. Written as place-version pairs of short ids, joined by "_"; empty
-    // when everything is read as it now stands, which is the usual case. An address carries it
-    // as ?v=…, so a link shows the line as its sender was reading it.
-    function readingOf(id) {
-      return lineage(id).filter(n => { const v = versionsOf(n.id); return v.length > 1 && shown(n.id) !== v[v.length - 1]; })
-        .map(n => n.id.slice(0, 8) + '-' + shown(n.id).id.slice(0, 8)).join('_');
+    // Two kinds of address. The moving kind names a message and nothing else: the thread above
+    // it reads as it now stands, for whoever opens it. The fixed kind names a message and a
+    // state: one more id, an event `as` of which everything above is read, meaning each place
+    // in the version that was the latest its writer (and the message's) knew of. With nothing
+    // above rewritten since the message was written, that event is the message itself: the
+    // thread as its writer saw it. So a fixed link to a message changes when something upstream
+    // of it is rewritten and read, because what it points at has changed.
+    // The versions a state shows along the line to a message: place -> version.
+    function stateOf(id, anchor) {
+      const known = knowing(nodes, [id, ...versionsOf(canon(id)).slice(0, 1).map(n => n.id), ...(anchor ? [anchor] : [])]), out = new Map();
+      for (const n of lineage(id)) { const vs = versionsOf(n.id); if (vs.length > 1) out.set(n.id, (vs.findLast(known) || vs[0]).id); }
+      return out;
     }
-    const withReading = (path, id) => {
-      const r = id ? readingOf(id) : '';
-      return path + (r ? (QUERY ? QUERY + '&' : '?') + 'v=' + r : QUERY);
-    };
-    // Take up the reading an address asked for, once the messages it names are held.
+    // The fixed address of a message as I am reading it now. The state is named by one event
+    // when one will do; a mix of versions no single event knew of falls back on listing them (?v=).
+    function fixedLink(id) {
+      const base = BASE + encodeURIComponent(ROOM) + '/' + id, sep = QUERY ? QUERY + '&' : '?';
+      const mine = new Map(lineage(id).filter(n => versionsOf(n.id).length > 1).map(n => [n.id, shown(n.id).id]));
+      const same = st => [...mine].every(([p, v]) => st.get(p) === v);
+      const anchors = [null, ...[...mine.values()].map(v => nodes.get(v)).sort((a, b) => b.t - a.t).map(n => n.id)];
+      for (const a of anchors) if (same(stateOf(id, a))) return base + sep + 'as=' + (a ?? id).slice(0, 12);
+      const pairs = [...mine].map(([p, v]) => p.slice(0, 8) + '-' + v.slice(0, 8)).join('_');
+      return base + sep + 'as=' + id.slice(0, 12) + '&v=' + pairs;
+    }
+    // Take up the state an address fixed, once the messages it names are held: laid over my own
+    // choices for this visit, never written into them.
     function takeReading(id) {
-      if (!READING) return;
+      if (!AS && !READING) return;
+      if (AS) {
+        const anchor = [...nodes.keys()].find(k => k.startsWith(AS)) ?? null;
+        for (const [p, v] of stateOf(id, anchor && canon(anchor) !== canon(id) ? anchor : null)) visiting.set(p, v);
+      }
       const line = lineage(id);
-      for (const pair of READING.split('_')) {
+      for (const pair of READING ? READING.split('_') : []) {
         const [p, v] = pair.split('-');
         const place = line.find(n => n.id.startsWith(p || ' '));
         const version = place && versionsOf(place.id).find(n => n.id.startsWith(v || ' '));
-        if (version) chosen.set(place.id, version.id);
+        if (version) visiting.set(place.id, version.id);
       }
-      READING = '';
+      AS = READING = '';
     }
 
     // The address bar says whose position this view is at: the person I'm following, else me.
@@ -1731,7 +1753,7 @@
       // The address is where I am: the message I am reading, which stays put and can be shared as
       // it is. While I move with someone it is theirs, which moves as they do. ("copy invite
       // link" gives my own moving address.)
-      const next = following ? pathOf(following) + QUERY : withReading(BASE + encodeURIComponent(ROOM) + ((cursor ?? head) ? '/' + (cursor ?? head) : ''), cursor ?? head);
+      const next = following ? pathOf(following) + QUERY : BASE + encodeURIComponent(ROOM) + ((cursor ?? head) ? '/' + (cursor ?? head) : '') + QUERY; // (the moving kind: it says where, not in which versions)
       if (location.pathname + location.search !== next) history.replaceState(null, '', next);
     }
 
@@ -2613,6 +2635,7 @@
     }
     function choose(place, versionId) {
       stopReplay(place, false);
+      visiting.delete(place); // (a choice of my own, made now, comes before what a link showed)
       chosen.set(place, versionId);
       // (if the version now read gathers the message I was reading into itself, I am reading it instead)
       if (cursor !== null && (shown(place)?.folds || []).some(f => canon(f) === cursor)) cursor = place === head ? null : place;
@@ -3500,7 +3523,7 @@
           // (not reading the newest: said, with a way to it)
           if (vi < versions.length - 1) {
             const since = versions.length - 1 - vi, to = button('link-btn newer-note', `rewritten since${since > 1 ? ' (' + since + ')' : ''} · read newest`, () => choose(node.id, versions[versions.length - 1].id));
-            to.title = 'a later version of this message exists; you are reading ' + (shown(node.id).author === me && !chosen.has(node.id) ? 'your own latest' : 'the one you chose');
+            to.title = 'a later version of this message exists; you are reading ' + (visiting.has(node.id) ? 'the one the link you opened fixed' : shown(node.id).author === me && !chosen.has(node.id) ? 'your own latest' : 'the one you chose');
             flip.append(to);
           }
           // Whose hands this version has passed through, first to last.
@@ -3558,12 +3581,12 @@
         }
         // The address of this message itself, as against "copy invite link", which is where I stand.
         const share = button('link-btn', 'link', async () => {
-          const address = location.origin + withReading(BASE + encodeURIComponent(ROOM) + '/' + node.id, node.id);
+          const address = location.origin + fixedLink(node.id);
           try { await navigator.clipboard.writeText(address); share.textContent = 'copied'; }
           catch { window.prompt('Link to this message:', address); }
           setTimeout(() => { share.textContent = 'link'; }, 1400);
         });
-        share.title = 'copy a link to this message';
+        share.title = 'copy a link to this message with the thread above it as you are reading it now: it opens the same for anyone, whatever is rewritten later';
         controls.append(share);
         // Where the conversation divides, say so: the control shows how many replies wait here.
         const n = childrenOf(node.id).length;
@@ -4253,7 +4276,7 @@
     };
     function openRoom(next, { push = true } = {}) {
       if (!next.home && next.room === ROOM && isNode(next.at)) { // a message in the dialogue I am in: walk there
-        if (nodes.has(next.at)) walk(canon(next.at), { scroll: true });
+        if (nodes.has(next.at)) { takeReading(canon(next.at)); walk(canon(next.at), { scroll: true }); }
         else { notice = 'That message is not in the copy of this dialogue you hold.'; render(); }
         return;
       }
@@ -4316,6 +4339,7 @@
       if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       if (a.origin !== location.origin || !a.pathname.startsWith(BASE) || a.target) return;
       e.preventDefault();
+      { const q = new URLSearchParams(a.search); AS = q.get('as') || ''; READING = q.get('v') || ''; } // (a fixed link: the state it names goes with it)
       openRoom(routeOf(a.pathname));
     });
     window.addEventListener('popstate', () => openRoom(routeOf(location.pathname), { push: false }));

@@ -105,3 +105,17 @@ test('a join that names only its own line, or something below itself, is an ordi
   const x = read(new Map([msg('a1', null, A), msg('j', 'a1', A, { joins: ['a1'] }), msg('j2', 'j', A, { joins: ['k'] }), msg('k', 'j2', B, { seen: [] })].map(n => [n.id, n])), () => 'ok');
   assert.equal(x.joins.size, 0);
 });
+
+test('what a message knew of is what it saw, not what carries an earlier clock', async () => {
+  const { knowing } = await import('./reading.mjs');
+  const n = [
+    { id: 'a', parent: null, content: 'a', author: A, t: 100, saw: [] },
+    { id: 'a2', parent: null, content: 'a2', author: B, t: 50, revises: 'a', saw: ['a'] }, // a rewrite whose clock is behind
+    { id: 'b', parent: 'a', content: 'b', author: A, t: 200, saw: ['a'] }, // written without sight of the rewrite
+    { id: 'c', parent: 'a', content: 'c', author: A, t: 300, saw: ['a2', 'b'] },
+  ];
+  const nodes = new Map(n.map(x => [x.id, x]));
+  assert.equal(knowing(nodes, ['b'])(nodes.get('a2')), false);
+  assert.equal(knowing(nodes, ['c'])(nodes.get('a2')), true);
+  assert.equal(knowing(nodes, ['b', 'a2'])(nodes.get('a2')), true);
+});
