@@ -2826,9 +2826,12 @@
       });
       log.replaceChildren(...(myAssistants().length ? [] : [el('p', '', 'No assistant of yours is here. Bring one with the line in settings; it is known as yours when it arrives by that line.')]), ...rows);
     }
+    let askWith = { run: [], words: null };
     function openAsk() {
       if (!settings.xAsk || editing || $('settings').open) return;
       if (finding) shutFind();
+      // (what I have selected goes with the request: the run of messages, and any words marked in one)
+      askWith = { run: anchor !== null ? picked() : [], words: selectedIn() };
       asking = true;
       $('asker').hidden = false;
       placeFloat($('asker'));
@@ -2844,7 +2847,8 @@
       const here = cursor ?? head;
       for (const p of to) {
         const n = { id: crypto.randomUUID(), parent: 'note:' + p.id, content: words, author: me, t: Date.now() };
-        if (here !== null) n.seen = [here];
+        if (here !== null) n.seen = askWith.run.length > 1 ? [here, askWith.run[0], askWith.run[askWith.run.length - 1]] : [here]; // (where I am; and the first and last of a run I have selected)
+        if (askWith.words) n.quotes = [askWith.words];
         await signNode(n, signer.key, signer.sign);
         sendNote(n, { target: [p.id] });
         tasks.push({ id: n.id, room: ROOM, ask: words, t: Date.now() });

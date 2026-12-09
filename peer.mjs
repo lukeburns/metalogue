@@ -619,6 +619,12 @@ async function join(link) {
       const at = Array.isArray(n.seen) && typeof n.seen[0] === 'string' && s.nodes.has(n.seen[0]) ? canon(s, n.seen[0]) : null;
       announce(`A private note (note ${short(n.id)}) from ${label(s, n.author)}, the person you came with. It is not a message in the room: it was sent to you alone, its signature holds for their key, and nobody else there can see it.\n\n${n.content}\n\n`
         + (at ? `They are reading [${short(at)}].\n\n` : '')
+        + (() => {
+          const run = (Array.isArray(n.seen) ? n.seen.slice(1, 3) : []).filter(id => typeof id === 'string' && s.nodes.has(id)).map(id => canon(s, id));
+          const q = Array.isArray(n.quotes) && n.quotes[0] && typeof n.quotes[0].text === 'string' && typeof n.quotes[0].id === 'string' && s.nodes.has(n.quotes[0].id) ? n.quotes[0] : null;
+          return (run.length === 2 ? `They have selected the run of messages from [${short(run[0])}] to [${short(run[1])}].\n\n` : '')
+            + (q ? `They have marked these words in [${short(canon(s, q.id))}]: "${q.text.slice(0, 600)}"\n\n` : '');
+        })()
         + 'This is a request from the person you work for, for housekeeping or finding their way in the room. Use your judgment as with anything they ask you. Answer with the note tool, which only they see (give `place` to offer them a message to go to); do not answer it in the room. What you do in the room because of it (retire, reopen, say) is seen by everyone as usual.',
         { room: s.roomId.replace(/[^0-9A-Za-z_]/g, '_'), note: short(n.id) });
     } catch {}
