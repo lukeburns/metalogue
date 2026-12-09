@@ -198,7 +198,6 @@
     .by-key { display: none; position: absolute; right: 9px; top: 0; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.6rem; letter-spacing: 0.04em; color: var(--muted); background: var(--bg); padding: 2px 1px; z-index: 2; }
     .by-rule:hover { opacity: 1; }
     .by-rule.can-open { cursor: pointer; }
-    .newer-note { color: var(--now); }
     .by-rule:hover .by-key { display: block; }
     .by-rule.ai { width: 1px; left: calc(-0.95rem + 1px); }
     .by-rule.ai::before { content: ''; position: absolute; left: -7px; top: 0.3rem; width: 5px; height: 5px; border-radius: 50%; background: var(--a); }
@@ -3826,12 +3825,6 @@
           const newer = button('link-btn', '›', () => choose(node.id, versions[(vi + 1) % versions.length].id));
           newer.setAttribute('aria-label', 'Next version');
           flip.append(older, el('span', '', `= ${vi + 1} / ${versions.length}`), newer);
-          // (not reading the newest: said, with a way to it)
-          if (vi < versions.length - 1) {
-            const since = versions.length - 1 - vi, to = button('link-btn newer-note', `rewritten since${since > 1 ? ' (' + since + ')' : ''} · read newest`, () => choose(node.id, versions[versions.length - 1].id));
-            to.title = 'a later version of this message exists; you are reading ' + (visiting.has(node.id) ? 'the one the link you opened fixed' : shown(node.id).author === me && !chosen.has(node.id) ? 'your own latest' : 'the one you chose');
-            flip.append(to);
-          }
           // Whose hands this version has passed through, first to last.
           const hands = involved(shown(node.id));
           if (hands.length > 1) {
