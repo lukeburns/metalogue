@@ -2971,6 +2971,7 @@
         + '\n\nAnswer the last message.' }];
       const did = [];
       let wrote = false, nudges = 0, ranOns = 0, text = '';
+      const turnedBack = new Set();
       // After the files have changed: the page is run, there and then, and it is told what came of
       // it (a small model is helped more by seeing than by being told to take care).
       const changedNow = async () => {
@@ -3041,8 +3042,19 @@
         } else if (step.do === 'write') {
           if (!NAME.test(step.path || '') || typeof step.content !== 'string') back = 'Error: a file needs a plain name such as index.html, style.css or app.js, and its whole content.';
           else {
-            grant.writeFile(step.path, step.content); did.push('wrote ' + step.path);
-            back = 'Written. ' + await changedNow();
+            // (A write puts a whole file in place of the one there. One that keeps little of what was there is most often a small change
+            // made by writing the file again from memory, which loses the file: it is turned back once, with the way to change one place.)
+            let was = null; try { was = grant.readFile(step.path); } catch {}
+            const lines = t => t.split('\n').map(l => l.trim()).filter(Boolean), old = was === null ? [] : lines(was), now = new Set(lines(step.content));
+            const kept = old.filter(l => now.has(l)).length;
+            if (old.length >= 8 && kept < old.length / 2 && !turnedBack.has(step.path)) {
+              turnedBack.add(step.path); did.push('write of ' + step.path + ' turned back: it would lose most of the file');
+              back = 'Not written: ' + step.path + ' has ' + old.length + ' lines and this would keep only ' + kept + ' of them. write replaces the whole file. To change or add one thing, leave the rest alone: first {"do":"run","cmd":"grep -n \'<body\' ' + step.path + '"} to see the line, then {"do":"run","cmd":"sub ' + step.path + ' \\"the line as it is\\" \\"the line with your addition\\""}. If you do mean to replace the whole file, write it again.';
+              messages[messages.length - 1].content = JSON.stringify({ do: 'write', path: step.path, content: '…' }); // (what it tried is not kept in full: there is little room)
+            } else {
+              grant.writeFile(step.path, step.content); did.push('wrote ' + step.path);
+              back = 'Written. ' + await changedNow();
+            }
           }
         } else if (step.do === 'run') {
           // (a program, or several joined, on the files: to look without reading everything, and to change a place without writing everything)
