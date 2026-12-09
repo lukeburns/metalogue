@@ -643,8 +643,9 @@
     #appendBtn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     body.fresh .composer { padding-bottom: 1rem; }
     /* on a dialogue not yet begun: where it will be kept */
-    .keep-row { display: none; position: relative; }
+    .keep-row { display: inline-flex; position: relative; }
     body.fresh .keep-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+    body:not(.fresh) .keep-panel .only-fresh, body.fresh .keep-panel .only-begun { display: none; }
     .keep-row > .link-btn { font-size: 0.78rem; }
     .keep-panel { position: absolute; top: 100%; right: 0; z-index: 5; width: min(24rem, 86vw); margin-top: 0.4rem; padding: 0.8rem 0.9rem; background: var(--field); border: 1px solid var(--hairline); border-radius: 6px; font-family: var(--font-sans); font-size: 0.8rem; text-align: left; }
     .keep-panel .hint { margin: 0 0 0.6rem; }
@@ -754,6 +755,7 @@
         <button type="button" id="keepBtn" class="link-btn" title="where this dialogue will live" aria-expanded="false"></button>
         <div id="keepPanel" class="keep-panel" hidden>
           <p class="hint">A dialogue lives in the browsers of those in it. Tick a relay and it is also kept there, encrypted under its address, so it can be read and written when no one else is around. The relay sees how much is kept, not what or whose.</p>
+          <p class="hint only-begun">Ticking a relay puts this dialogue there from now on, all of it. Unticking only stops: what a relay already holds, and what anyone has read, cannot be taken back. "copy invite link" carries where it is kept.</p>
           <div id="keepList"></div>
           <input type="text" id="keepAdd" placeholder="add a relay: wss://…" spellcheck="false" autocomplete="off" />
         </div>
@@ -3124,6 +3126,9 @@
       if (anyDragging()) { renderDeferred = true; return; }
       renderDeferred = false;
       document.body.classList.toggle('fresh', HOME && !nodes.size);
+      // (where a dialogue is kept is chosen under the box of one not yet begun, and beside the invite link of one that is)
+      { const row = $('keepRow'), fresh = HOME && !nodes.size, home = fresh ? $('replyInput').parentNode : $('copyBtn').parentNode;
+        if (row.parentNode !== home) { fresh ? $('replyInput').after(row) : home.prepend(row); try { drawKeep(); } catch {} } }
       const refocus = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;
       if (editing && !nodes.has(editing)) editing = null;
       // (where my thread ends in a message gathered into another, I am reading the one that gathered it)
@@ -3759,7 +3764,8 @@
     const offered = () => [...new Set([...DEFAULT_RELAYS, ...relayList(settings.relays), ...keptOf(ROOM)])];
     function drawKeep() {
       const now = keptOf(ROOM), states = held ? held.state() : [];
-      $('keepBtn').textContent = now.length ? `Kept on ${now.map(relayName).join(', ')}` : 'Kept only by those in it';
+      const begun = !(HOME && !nodes.size);
+      $('keepBtn').textContent = now.length ? `${begun ? 'kept' : 'Kept'} on ${now.map(relayName).join(', ')}` : begun ? 'kept by those in it' : 'Kept only by those in it';
       if ($('keepPanel').hidden) return;
       $('keepList').replaceChildren(...offered().map(u => {
         const row = el('label'), box = el('input'), st = states.find(x => x.url === u);
@@ -3781,7 +3787,7 @@
     }
     function setKept(urls) {
       urls = relayList(urls.join(' '));
-      settings.keepOn = urls; // (the next new dialogue starts from this choice)
+      if (HOME && !nodes.size) settings.keepOn = urls; // (the next new dialogue starts from the choice made for a new one)
       store.set('dialogue:settings', settings);
       keep(ROOM, urls);
       rehold();
