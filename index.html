@@ -192,6 +192,7 @@
     .by-key { display: none; position: absolute; right: 9px; top: 0; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.6rem; letter-spacing: 0.04em; color: var(--muted); background: var(--bg); padding: 2px 1px; z-index: 2; }
     .by-rule:hover { opacity: 1; }
     .by-rule.can-open { cursor: pointer; }
+    .newer-note { color: var(--now); }
     .by-rule:hover .by-key { display: block; }
     .by-rule.ai { width: 1px; left: calc(-0.95rem + 1px); }
     .by-rule.ai::before { content: ''; position: absolute; left: -7px; top: 0.3rem; width: 5px; height: 5px; border-radius: 50%; background: var(--a); }
@@ -1238,8 +1239,11 @@
 
     // The version of a place I'm looking at: the one I picked, otherwise the newest.
     function shown(place) {
+      // Which version of a place I read: the one I chose, if I chose; otherwise the last one I
+      // wrote myself, if I have written one; otherwise the newest. Anyone may rewrite any message,
+      // so a rewrite by someone else does not replace my own words in front of me: it is offered.
       const list = versionsOf(place);
-      return list.find(n => n.id === chosen.get(place)) || list[list.length - 1];
+      return list.find(n => n.id === chosen.get(place)) || list.findLast(n => n.author === me) || list[list.length - 1];
     }
 
     function foldedIn(list) {
@@ -2528,7 +2532,7 @@
         // over its signature, so who was involved in a message is kept as it passes from hand to hand.
         const was = shown(place);
         const node = append(slot.parent, content, me, { revises: was.id, over: was.sig, trace, folds: folds || undefined });
-        chosen.set(place, node.id);
+        chosen.delete(place); // (my own latest is what I read by default; a choice of an older one no longer holds)
         if (folds) cursor = place === head ? null : place;
         persist();
         render();
@@ -3382,6 +3386,12 @@
           const newer = button('link-btn', '›', () => choose(node.id, versions[(vi + 1) % versions.length].id));
           newer.setAttribute('aria-label', 'Next version');
           flip.append(older, el('span', '', `= ${vi + 1} / ${versions.length}`), newer);
+          // (not reading the newest: said, with a way to it)
+          if (vi < versions.length - 1) {
+            const since = versions.length - 1 - vi, to = button('link-btn newer-note', `rewritten since${since > 1 ? ' (' + since + ')' : ''} · read newest`, () => choose(node.id, versions[versions.length - 1].id));
+            to.title = 'a later version of this message exists; you are reading ' + (shown(node.id).author === me && !chosen.has(node.id) ? 'your own latest' : 'the one you chose');
+            flip.append(to);
+          }
           // Whose hands this version has passed through, first to last.
           const hands = involved(shown(node.id));
           if (hands.length > 1) {
