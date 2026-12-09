@@ -2739,7 +2739,7 @@
         + '\n\n' + (place ? `The page on this line is [${place.slice(0, 6)}], with files: ${listing()}. Writing a file changes it.` : 'There is no page on this line yet. Writing a file starts one.')
         + '\n\nAnswer the last message.' }];
       const did = [];
-      let wrote = false, text = '';
+      let wrote = false, nudged = false, text = '';
       for (let i = 0; i < 8; i++) {
         let raw;
         try { raw = await complete(messages, t => onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n')), ACT_SYSTEM, { constraint: STEP, whole: true }); }
@@ -2748,7 +2748,14 @@
         messages.push({ role: 'assistant', content: raw || '{}' });
         let back;
         if (!step) back = 'That was not one JSON object. Reply with one JSON object.';
-        else if (step.do === 'say') { text = typeof step.text === 'string' ? step.text.trim() : ''; break; }
+        else if (step.do === 'say') {
+          text = typeof step.text === 'string' ? step.text.trim() : '';
+          // (A promise is not an answer. Said before anything was done, once, it is handed back: do it, then say.)
+          if (!wrote && !nudged && /\b(i will|i'll|i can|i am going to|i'm going to|let me|going to)\b/i.test(text)) {
+            nudged = true; did.push('said it would; asked to do it'); text = '';
+            back = 'Your turn has not ended, and nothing has been changed yet: you only said what you would do. If something was to be built or changed, do it now: reply with a read or a write, and say only after writing. If nothing was to be changed, say your answer again.';
+          } else break;
+        }
         else if (step.do === 'read') {
           const at = typeof step.id === 'string' && step.id.length >= 4 ? (path.find(n => n.id.startsWith(step.id)) || [...nodes.values()].find(n => n.id.startsWith(step.id))) : null;
           const c = at ? shown(canon(at.id)).content : null;
