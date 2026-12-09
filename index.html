@@ -2647,7 +2647,7 @@
         const stop = new AbortController();
         if (opts.signal) { if (opts.signal.aborted) stop.abort(); else opts.signal.addEventListener('abort', () => stop.abort(), { once: true }); } // (and it is stopped when I say stop)
         let heard = Date.now(), begun = false; // (its first word may be long in coming, while it reads what it was given: that is allowed twice the time)
-        const watch = setInterval(() => { if (Date.now() - heard > (begun ? 45000 : 90000)) stop.abort(); }, 1000);
+        const watch = setInterval(() => { if (Date.now() - heard > 45000) stop.abort(); }, 1000);
         first.signal = stop.signal;
         try {
           try { session = await LM.create({ ...first, expectedOutputs: out }); }
@@ -2881,7 +2881,7 @@
       + '{"do":"sub","path":"script.js","old":"text now in the file","new":"what to put in its place"} changes one place in a file and leaves the rest as it is.\n'
       + '{"do":"run","cmd":"grep -n click script.js"} runs a small program on the files, to look at them: ls, cat, head, tail, wc, grep, sed. They can be joined: grep -n color style.css | head -5.\n'
       + 'A page can be shared live by everyone who has it open: in its script, room.send(data) sends any JSON to the others, room.on("message", (data, from) => {...}) hears what they send, and room.me and room.members are ids. A page is index.html, with its styles and scripts inside it unless it has grown large; the files that exist are listed for you each turn, and there are no others. To change a small part of a file, use sub; write a whole file only to make it or to change most of it. Keep files short.';
-    const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['say', 'read', 'write', 'sub', 'run'] }, text: { type: 'string' }, id: { type: 'string' }, path: { type: 'string' }, cmd: { type: 'string' }, old: { type: 'string' }, new: { type: 'string' }, content: { type: 'string' } }, required: ['do'] }; // (in the order a step is written: a model held to this shape may have to keep to its order, and must be able to name the file before what it does to it)
+    const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['say', 'read', 'write', 'sub', 'run'] }, text: { type: 'string' }, cmd: { type: 'string' }, old: { type: 'string' }, new: { type: 'string' }, id: { type: 'string' }, path: { type: 'string' }, content: { type: 'string' } }, required: ['do'] };
     const stepIn = text => { try { const a = text.indexOf('{'), b = text.lastIndexOf('}'); const o = JSON.parse(text.slice(a, b + 1)); return o && typeof o.do === 'string' ? o : null; } catch { return null; } };
     const NAME = /^[\w-]+\.(html|css|js|json|txt|svg|md)$/;
     // What it is writing, for watching: the words of an answer or the file being written, read out of the unfinished JSON.
