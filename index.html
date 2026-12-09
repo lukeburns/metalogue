@@ -601,7 +601,6 @@
     .page-card .page-open { font: inherit; padding: 0.35rem 0.7rem; border: 1px solid var(--muted); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
     .page-card .page-open.on { border-color: var(--now); color: var(--now); }
     .page-card .page-size { color: var(--muted); font-size: 0.74rem; }
-    .page-ask { font: inherit; font-size: 0.8rem; padding: 0.15rem 0.4rem; border: 1px solid var(--muted); border-radius: 4px; background: transparent; color: inherit; width: 16rem; max-width: 60vw; }
     .stage { position: fixed; top: 0; right: 0; bottom: 0; width: min(46vw, 680px); z-index: 30; display: flex; flex-direction: column; background: var(--bg, Canvas); border-left: 1px solid var(--muted); box-shadow: -6px 0 24px rgb(0 0 0 / 0.12); }
     .stage[hidden] { display: none; }
     body.staging { padding-right: min(46vw, 680px); } /* (the dialogue makes room for it) */
@@ -799,7 +798,6 @@
         <span id="notice" class="notice"></span>
         <button type="button" id="retireBtn" class="link-btn" hidden title="close this branch: nothing more is written into it, and it is set aside at the right of the map. It can be reopened. Leaves no message. · ⌘⌫ when the reply box is empty">retire this branch</button>
         <button type="button" id="joinBtn" class="link-btn" hidden title="bring another line to meet this one: choose it, then write the message where they meet. Or ⌘-click a line on the map. · ⌘J">join…</button>
-        <button type="button" id="buildBtn" class="link-btn" hidden title="ask your AI for a small page that does what the message at the end of this line says; it is written as a message, and runs beside the dialogue">build this</button>
         <button type="button" id="summonBtn" class="link-btn" hidden>summon ai here</button>
         <button type="button" id="appendBtn" class="link-btn">Append</button>
       </div>
@@ -2703,38 +2701,70 @@
         .replace(/<script\b[^>]*\bsrc=["']?\.?\/?([\w.-]+)["']?[^>]*>\s*<\/script>/gi, (all, name) => files.has(name) ? '<script>\n' + safe(files.get(name)) + '\n<\/script>' : all);
     }
     let staged = null; // the place whose page is running at the right
-    // An AI builds with hands, not by reciting a file: it is granted the page's few files and
-    // nothing else (a scoped file system, from @spoon/ix: what is outside the grant has no name),
-    // and each turn it does one thing there, said as one JSON object: list, read, write, done.
-    const BUILD_SYSTEM = 'You build a small web page out of a few files. You act by replying with exactly one JSON object each turn and nothing else:\n'
-      + '{"do":"list"} shows the files.\n{"do":"read","path":"index.html"} shows one file.\n{"do":"write","path":"style.css","content":"the whole file"} writes one file, replacing it.\n{"do":"done","say":"one short sentence about what you did"} finishes.\n'
-      + 'index.html is the page. It may use other files beside it by name: <link rel="stylesheet" href="style.css"> and <script src="app.js"><\/script>. Nothing may be loaded from anywhere else: no outside images, fonts or scripts. '
-      + 'To change a file, read it first, then write the whole file again. Keep files short. When the page does what was asked, reply with done.';
-    const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['list', 'read', 'write', 'done'] }, path: { type: 'string' }, content: { type: 'string' }, say: { type: 'string' } }, required: ['do'] };
+    // The browser's own model does not only reply. Summoned, it is shown the line in outline (each
+    // message's id, whose it is and how it begins), the last few in full, and what page there is;
+    // and each turn it does one thing, said as one JSON object: read a message or a file, write
+    // a file of the page, or say its answer, which ends its turn. So "build something" is
+    // answered by building. Its files are a grant (a scoped file system, from @spoon/ix: what is
+    // outside the grant has no name): the page nearest above on the line, or a new one.
+    const ACT_SYSTEM = 'You are Nano, a small AI taking part in a conversation with a person. You are not the person, and messages marked "you" are your own earlier ones. '
+      + 'Each turn, reply with exactly one JSON object and nothing else:\n'
+      + '{"do":"say","text":"..."} answers the last message and ends your turn. A few sentences at most.\n'
+      + '{"do":"read","id":"ab12cd"} shows one message in full. Add "path" to read one file of a page, as {"do":"read","id":"ab12cd","path":"style.css"}.\n'
+      + '{"do":"write","path":"index.html","content":"the whole file"} writes one file of the page. Do this when asked to build, make or change something, then say in one sentence what you did.\n'
+      + 'A page is a few files: index.html, which may use others beside it by name, <link rel="stylesheet" href="style.css"> and <script src="app.js"><\/script>. Nothing may be loaded from anywhere else. To change a file, read it first, then write the whole file again. Keep files short.';
+    const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['say', 'read', 'write'] }, text: { type: 'string' }, id: { type: 'string' }, path: { type: 'string' }, content: { type: 'string' } }, required: ['do'] };
     const stepIn = text => { try { const a = text.indexOf('{'), b = text.lastIndexOf('}'); const o = JSON.parse(text.slice(a, b + 1)); return o && typeof o.do === 'string' ? o : null; } catch { return null; } };
     const NAME = /^[\w-]+\.(html|css|js|json|txt|svg|md)$/;
-    async function work(grant, task, onStep) {
-      const listing = () => { const names = grant.readDir('/'); return names.length ? names.map(n => `${n} (${grant.readFile(n).length} characters)`).join(', ') : 'none yet'; };
-      const messages = [{ role: 'user', content: task + '\n\nFiles now: ' + listing() + '.' }], did = [];
-      let wrote = false, say = '';
+    // What it is writing, for watching: the words of an answer or the file being written, read out of the unfinished JSON.
+    function watching(raw) {
+      const m = raw.match(/"(text|content)"\s*:\s*"((?:[^"\\]|\\.)*)/);
+      if (!m) return '';
+      try { return JSON.parse('"' + m[2].replace(/\\u[0-9a-fA-F]{0,3}$|\\$/, '') + '"'); } catch { return m[2]; }
+    }
+    async function act(parentId, onShow) {
+      const path = lineage(parentId), own = myAI();
+      const who = n => n.author === own ? 'you' : n.author === me ? 'person' : isAI(n.author) ? 'another AI' : 'someone else';
+      const pageNote = c => 'a page, with files ' + [...filesIn(c)].map(([f, b]) => `${f} (${b.split('\n').length} lines)`).join(', ');
+      const clip = (t, n) => { t = t.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
+      const said = n => shown(n.id).content;
+      const outline = path.slice(-40).map(n => `[${n.id.slice(0, 6)}] ${who(n)}: ${isPage(said(n)) ? pageNote(said(n)) : clip(said(n), 80)}`).join('\n');
+      const recent = path.slice(-3).map(n => `${who(n)}: ${isPage(said(n)) ? '(' + pageNote(said(n)) + ')' : said(n).length > 1500 ? said(n).slice(0, 1500) + '…' : said(n)}`).join('\n\n');
+      const place = [...path].reverse().find(n => isPage(said(n)))?.id || null;
+      const grant = new ScopedVfs(new Vfs(), 'pages/' + (place || 'new'));
+      if (place) for (const [name, body] of filesIn(shown(place).content)) grant.writeFile(name, body);
+      const listing = () => { const names = grant.readDir('/'); return names.length ? names.map(n => `${n} (${grant.readFile(n).split('\n').length} lines)`).join(', ') : 'none yet'; };
+      const messages = [{ role: 'user', content: 'The conversation so far, oldest first, as id, who, and how each message begins:\n' + outline
+        + '\n\nThe last messages in full:\n\n' + recent
+        + '\n\n' + (place ? `The page on this line is [${place.slice(0, 6)}], with files: ${listing()}. Writing a file changes it.` : 'There is no page on this line yet. Writing a file starts one.')
+        + '\n\nAnswer the last message.' }];
+      const did = [];
+      let wrote = false, text = '';
       for (let i = 0; i < 8; i++) {
-        let text;
-        try { text = await complete(messages, t => onStep(did, t), BUILD_SYSTEM, { constraint: STEP, whole: true }); }
+        let raw;
+        try { raw = await complete(messages, t => onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n')), ACT_SYSTEM, { constraint: STEP, whole: true }); }
         catch (e) { if (wrote) break; throw e; } // (what it had written is kept)
-        const step = stepIn(text || '');
-        messages.push({ role: 'assistant', content: text || '{}' });
+        const step = stepIn(raw || '');
+        messages.push({ role: 'assistant', content: raw || '{}' });
         let back;
         if (!step) back = 'That was not one JSON object. Reply with one JSON object.';
-        else if (step.do === 'done') { say = typeof step.say === 'string' ? step.say : ''; break; }
-        else if (step.do === 'list') { did.push('list'); back = 'Files: ' + listing() + '.'; }
-        else if (step.do === 'read') { did.push('read ' + step.path); try { back = 'Contents of ' + step.path + ':\n' + grant.readFile(String(step.path)); } catch (e) { back = 'Error: ' + e.message + '. Files: ' + listing() + '.'; } }
-        else if (step.do === 'write') {
+        else if (step.do === 'say') { text = typeof step.text === 'string' ? step.text.trim() : ''; break; }
+        else if (step.do === 'read') {
+          const at = typeof step.id === 'string' && step.id.length >= 4 ? (path.find(n => n.id.startsWith(step.id)) || [...nodes.values()].find(n => n.id.startsWith(step.id))) : null;
+          const c = at ? shown(canon(at.id)).content : null;
+          did.push('read ' + (step.path || step.id || ''));
+          if (step.path && !step.id) { try { back = 'Contents of ' + step.path + ':\n' + grant.readFile(String(step.path)); } catch (e) { back = 'Error: ' + e.message + '. Files: ' + listing() + '.'; } }
+          else if (c === null) back = 'Error: no message has that id. Use an id from the list you were given.';
+          else if (isPage(c)) { const f = filesIn(c), name = step.path || 'index.html'; back = f.has(name) ? 'Contents of ' + name + ':\n' + f.get(name) : 'Error: that page has no file ' + name + '. Its files: ' + [...f.keys()].join(', ') + '.'; }
+          else back = who(at) + ' wrote:\n' + c.slice(0, 6000);
+        } else if (step.do === 'write') {
           if (!NAME.test(step.path || '') || typeof step.content !== 'string') back = 'Error: a file needs a plain name such as index.html, style.css or app.js, and its whole content.';
-          else { grant.writeFile(step.path, step.content); wrote = true; did.push('write ' + step.path); back = 'Written. Files: ' + listing() + '. Write another file if one is needed, or reply with done.'; }
-        } else back = 'Error: do must be list, read, write or done.';
+          else { grant.writeFile(step.path, step.content); wrote = true; did.push('wrote ' + step.path); back = 'Written. Files: ' + listing() + '. Write another file if one is needed, or say in one sentence what you did.'; }
+        } else back = 'Error: do must be say, read or write.';
         messages.push({ role: 'user', content: back });
       }
-      return { wrote, say, did };
+      const files = wrote ? new Map(grant.readDir('/').map(name => [name, grant.readFile(name)])) : null;
+      return { text, place, page: files && files.has('index.html') ? bundleOf(files) : null, lost: !!files && !files.has('index.html') };
     }
     function drawStage() {
       const st = $('stage');
@@ -2745,41 +2775,6 @@
       const list = versionsOf(staged), v = shown(staged);
       $('stageTitle').textContent = list.length > 1 ? `version ${list.indexOf(v) + 1} of ${list.length}` : 'a page';
       if (st.dataset.v !== v.id) { st.dataset.v = v.id; $('stageFrame').srcdoc = served(v.content); } // (only a change of version runs it again)
-    }
-    // Ask my AI for a page: a new one that does what the message at `parentId` says, or, with
-    // `place`, a new version of the page there, changed as `ask` says.
-    async function build(parentId, place = null, ask = '') {
-      if (!aiReady() || !nodes.has(parentId)) return;
-      const was = place ? shown(place) : null;
-      // (its grant: this one page's files, in a file system of its own)
-      const grant = new ScopedVfs(new Vfs(), 'pages/' + (place || 'new'));
-      if (was) for (const [name, body] of filesIn(was.content)) grant.writeFile(name, body);
-      const task = was ? 'Change the page so that: ' + ask : 'Make a page for this:\n\n' + shown(parentId).content;
-      pending.set(parentId, (pending.get(parentId) || 0) + 1);
-      notice = '';
-      publishPresence();
-      render();
-      const mine = gen;
-      let made = null;
-      try {
-        const { wrote, say } = await work(grant, task, (did, t) => { if (mine === gen) showWriting(parentId, [...did.map(d => '· ' + d), t].join('\n')); }).finally(() => writingNow.delete(parentId));
-        if (mine !== gen) return;
-        const files = new Map(grant.readDir('/').map(name => [name, grant.readFile(name)]));
-        const page = bundleOf(files);
-        if (!wrote) notice = 'your ai changed nothing' + (say ? ': ' + say.slice(0, 100) : '');
-        else if (!files.has('index.html')) notice = 'your ai wrote no index.html';
-        else if (was) made = append(nodes.get(place).parent, page.slice(0, 40_000), myAI(), { revises: was.id, over: was.sig });
-        else made = append(parentId, page.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
-        if (made && say) notice = say.slice(0, 160);
-      } catch (err) {
-        if (mine !== gen) return;
-        notice = `your ai: ${err.message}`.slice(0, 160);
-      }
-      const left = pending.get(parentId) - 1;
-      if (left > 0) pending.set(parentId, left); else pending.delete(parentId);
-      publishPresence();
-      if (made) { staged = place || made.id; if (!place && head === parentId) { setHead(made.id, { scroll: true }); return; } }
-      render();
     }
     // (`beside`: the reply is to stand beside this message, as a line of its own, not after the end of mine)
     async function summon(parentId, beside = null) {
@@ -2792,7 +2787,10 @@
       const mine = gen, key = TREE_KEY;
       try {
         // The whole reply lands at once, as a single immutable node, like anyone else's.
-        const text = await complete(buildMessages(parentId), t => { if (mine === gen) showWriting(parentId, t); }).finally(() => writingNow.delete(parentId));
+        const show = t => { if (mine === gen) showWriting(parentId, t); };
+        // (the browser's own model acts: it may read, and write a page, before it answers; any other is asked for its reply)
+        const acted = settings.kind === 'nano' ? await act(parentId, show).finally(() => writingNow.delete(parentId)) : null;
+        const text = acted ? acted.text : await complete(buildMessages(parentId), show).finally(() => writingNow.delete(parentId));
         if (mine !== gen) {
           // I opened another dialogue while it was writing. The reply is put with the one it
           // answers, in what this browser holds of it, and goes out to others when I return.
@@ -2806,9 +2804,22 @@
           return;
         }
         const from = beside && nodes.get(beside);
-        if (text && from) reply = append(from.parent, text.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {});
+        // A page it wrote: a new version of the page it worked on, or a new message here; what it says of it follows.
+        let under = parentId;
+        if (acted?.lost) notice = 'your ai wrote files but no index.html, so there is no page';
+        if (acted?.page && acted.place) {
+          const was = shown(acted.place);
+          append(nodes.get(acted.place).parent, acted.page.slice(0, 40_000), myAI(), { revises: was.id, over: was.sig });
+          staged = acted.place;
+        } else if (acted?.page) {
+          reply = from ? append(from.parent, acted.page.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {})
+            : append(parentId, acted.page.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
+          staged = under = reply.id;
+        }
+        if (text && reply) reply = append(under, text.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
+        else if (text && from) reply = append(from.parent, text.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {});
         else if (text) reply = append(parentId, text.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
-        else notice = 'your ai returned nothing';
+        else if (!acted?.page && !notice) notice = 'your ai returned nothing';
       } catch (err) {
         if (mine !== gen) return;
         notice = `your ai: ${err.message}`.slice(0, 160);
@@ -3845,24 +3856,6 @@
         const revise = button('link-btn', 'revise', () => startEdit(node.id, 'rewrite'));
         revise.title = 'write a new version in this place; the replies below are kept';
         controls.append(fork, revise);
-        // A page can be changed by asking: what should be different is typed here, and my AI writes the next version.
-        if (isPage(shown(node.id).content) && aiReady()) {
-          const change = button('link-btn', settings.kind === 'nano' ? 'ask nano to change it' : 'ask ai to change it', () => {
-            const box = el('input', 'page-ask');
-            box.type = 'text';
-            box.placeholder = 'what should be different? Enter to send';
-            box.addEventListener('keydown', e => {
-              e.stopPropagation();
-              if (e.key === 'Escape') { render(); return; }
-              if (e.key !== 'Enter' || !box.value.trim()) return;
-              e.preventDefault();
-              build(upOf(node.id) ?? node.id, node.id, box.value.trim());
-            });
-            change.replaceWith(box);
-            box.focus();
-          });
-          controls.append(change);
-        }
         // Asking my assistant for a new version of this message: the box I dispatch from opens, already saying so,
         // for me to add how it should differ, or to send as it is.
         if (settings.xAsk && myAssistants().length) {
@@ -4012,7 +4005,6 @@
       $('replyInput').placeholder = slot ? 'Begin another line here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
       $('summonBtn').hidden = !(aiReady() && head) || (!!slot && !(nodes.has(slot.from) && upOf(slot.from)));
       $('summonBtn').textContent = settings.kind === 'nano' ? 'summon nano' : 'summon ai here';
-      $('buildBtn').hidden = !(aiReady() && head) || !!slot || isPage(shown(head).content);
       drawStage();
       // A retired line is not written into. Whoever began it can open it again.
       const shut = !slot && settings.xRoom && isRetired(head);
@@ -4365,7 +4357,6 @@
     });
     $('appendBtn').addEventListener('click', reply);
     // (while I am beginning a line beside a message, the AI is asked for one there too: another answer to what that message answers)
-    $('buildBtn').addEventListener('click', () => build(head));
     $('stageShut').addEventListener('click', () => { staged = null; render(); });
     $('stageReload').addEventListener('click', () => { const f = $('stageFrame'), d = f.srcdoc; f.srcdoc = ''; requestAnimationFrame(() => { f.srcdoc = d; }); });
     $('summonBtn').addEventListener('click', () => slot ? summon(upOf(slot.from), slot.from) : summon(head));
