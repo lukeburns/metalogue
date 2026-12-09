@@ -2669,11 +2669,13 @@
     // What my AI has written so far of a reply it is still writing, by the message it answers
     // (only a model that writes as it goes fills this: the browser's own).
     const writingNow = new Map();
+    // Is a reply being written under this message one I am looking at: at the end of my line, or in the empty place I have opened beside a message?
+    const inView = k => nodes.has(k) && (tailOf(k) === head || (!!slot && nodes.has(slot.from) && upOf(slot.from) === k));
     // It is drawn as anyone's writing is: the words so far with a caret after them, under its mark.
     let aiDraft = null; // { el, caret }
     function showWriting(parentId, text) {
       writingNow.set(parentId, text);
-      if (!nodes.has(parentId) || tailOf(parentId) !== head) return;
+      if (!inView(parentId)) return;
       if (!aiDraft) {
         aiDraft = { el: el('div', 'draft'), caret: el('span', 'caret') };
         const m = el('span', 'marks'), d = dot({ id: me, ai: true, of: me });
@@ -4007,7 +4009,7 @@
       // An AI at work on a reply here: someone else's, then mine. Drawn as its diamond, breathing.
       const composer = (who, mine) => {
         // (once my own has words to show, they are shown as writing; until then, and for anyone else's, the sign that one is at work)
-        if (mine && aiDraft && [...writingNow].some(([k, v]) => v && nodes.has(k) && tailOf(k) === head)) { horizon.append(aiDraft.el); return; }
+        if (mine && aiDraft && [...writingNow].some(([k, v]) => v && inView(k))) { horizon.append(aiDraft.el); return; }
         const row = el('div', 'pending', '···');
         const d = dot({ id: who.id, ai: true, of: who.ai ? who.of : who.id });
         if (mine) d.style.setProperty('--c', 'var(--now)');
@@ -4015,7 +4017,7 @@
         horizon.append(row);
       };
       if (head) peers.forEach(p => { if (p.composing.some(c => nodes.has(c) && tailOf(c) === head)) composer(p, false); });
-      if ([...pending.keys()].some(k => nodes.has(k) && tailOf(k) === head)) composer({ id: me, ai: false }, true);
+      if ([...pending.keys()].some(inView)) composer({ id: me, ai: false }, true);
 
       $('replyInput').placeholder = slot ? 'Begin another line here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
       $('summonBtn').hidden = !(aiReady() && head) || (!!slot && !(nodes.has(slot.from) && upOf(slot.from)));
