@@ -863,7 +863,8 @@
       </div>
 
       <h2>Experiments</h2>
-      <p class="hint">Being tried. It can be switched off.</p>
+      <p class="hint">Things being tried. Each can be switched off.</p>
+      <label class="check"><input type="checkbox" id="x_join" /> Join: bring another line to meet the one I am in (Cmd+J, "join…", or Cmd-click a line on the map); the message I then send is where they meet</label>
       <label class="check"><input type="checkbox" id="x_ask" /> Ask my assistant with Cmd+P: a request sent to it alone, signed, and kept out of the dialogue; it answers the same way, and may offer a place to go</label>
 
       <div class="dialog-footer"><button class="link-btn">done</button></div>
@@ -960,7 +961,7 @@
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keepOn: [], readBy: 'link', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keepOn: [], readBy: 'link', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true, xJoin: true },
       store.get('dialogue:settings', {})
     );
     // No longer experiments: these are how the page works, and are on whatever was once chosen.
@@ -1294,7 +1295,7 @@
       }
     }
     function toggleJoin(id) {
-      if (head === null || slot || !settings.xRoom) return;
+      if (head === null || slot || !settings.xRoom || !settings.xJoin) return;
       const end = tailOf(canon(id));
       if (end === head || lineage(head).some(n => n.id === end)) return; // (a line does not meet itself)
       joining = joining.includes(end) ? joining.filter(e => e !== end) : [...joining, end].slice(-7);
@@ -3694,7 +3695,7 @@
         if (beganBy(head) === me) bar.append(button('link-btn', 'reopen', () => { append(head, 'Reopened.', me, { reopen: true }); render(); }));
       }
       $('retireBtn').hidden = !(head && !slot && settings.xRoom && !shut && !met && beganBy(head) === me);
-      $('joinBtn').hidden = !(head && !slot && settings.xRoom && !shut && !met && index().lines?.size > 1);
+      $('joinBtn').hidden = !(settings.xJoin && head && !slot && settings.xRoom && !shut && !met && index().lines?.size > 1);
       joining = joining.filter(e => nodes.has(e) && e !== head);
       const jb = $('joinBar');
       jb.replaceChildren();
@@ -4168,7 +4169,7 @@
     // ───────────────────────── settings ─────────────────────────
     const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
     const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
-    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xAsk: 'x_ask' };
+    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xAsk: 'x_ask', xJoin: 'x_join' };
 
     function syncSettingsForm() {
       $('s_aiFields').hidden = !settings.kind;
