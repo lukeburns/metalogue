@@ -2819,6 +2819,9 @@
           }
           return;
         }
+        // My page's own AI speaks under my key, so it is mine by construction: the first time it
+        // is about to speak in a dialogue I say so, with the same mark that vouches for an assistant I brought.
+        if ((text || acted?.page) && ![...nodes.values()].some(n => n.vouch === me && n.author === me)) { append(parentId, 'Vouched.', me, { vouch: me }); ix = null; setTimeout(() => { try { ix = null; render(); } catch {} }, 400); } // (it counts once its signature has been checked)
         const from = beside && nodes.get(beside);
         // A page it wrote: a new version of the page it worked on, or a new message here; what it says of it follows.
         let under = parentId;
