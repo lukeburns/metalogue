@@ -909,6 +909,8 @@
     import { roomKeys, hold } from './hold.mjs';
     import * as nip44 from './nip44.mjs';
     import { sha256 } from './event.mjs';
+    import { Vfs } from './vendor/ix/vfs.js';
+    import { ScopedVfs } from './vendor/ix/scoped-vfs.js';
 
     // ───────────────────────── the tree ─────────────────────────
     // Append-only set of immutable nodes: { id, parent, content, author, t, revises?, trace? }
@@ -2093,7 +2095,7 @@
         // (a page: not read as text here; it runs beside the dialogue, and "revise" shows what it is made of)
         div.classList.add('page-card');
         const open = button('page-open' + (staged === place ? ' on' : ''), staged === place ? 'page · running at the right' : 'page · run it', () => { staged = staged === place ? null : place; render(); });
-        div.append(open, el('span', 'page-size', `${version.content.split('\n').length} lines · ${version.content.length} characters`));
+        div.append(open, el('span', 'page-size', [...filesIn(version.content)].map(([name, body]) => `${name} · ${body.split('\n').length} lines`).join('   ')));
       } else {
         div.append(quoted(version.content, version.quotes));
       }
@@ -2588,7 +2590,8 @@
     // The browser's own model. Everything, what goes in and what it writes, shares one small
     // window (some 9000 tokens), so a long line of conversation is given from as far back as
     // fits with room left to answer: the oldest messages are the ones left out.
-    async function completeBuiltIn(messages, onText, system = settings.system) {
+    // (`opts.constraint`: a JSON schema the reply must fit. `opts.whole`: nothing may be left out to make room; too much is an error.)
+    async function completeBuiltIn(messages, onText, system = settings.system, opts = {}) {
       const LM = builtIn();
       if (!LM) throw new Error('this browser offers no built-in model to a page');
       const out = [{ type: 'text', languages: ['en'] }];
@@ -2607,7 +2610,7 @@
           else {
             // (written out as it comes, so it can be watched)
             let text = '';
-            for await (const chunk of session.promptStreaming(last.content)) { text += chunk; onText?.(text); }
+            for await (const chunk of session.promptStreaming(last.content, opts.constraint ? { responseConstraint: opts.constraint } : undefined)) { text += chunk; onText?.(text); }
             return text.trim();
           }
         } catch (e) {
@@ -2615,6 +2618,7 @@
           full = true;
         } finally { try { session?.destroy(); } catch {} }
         if (full) {
+          if (opts.whole) throw new Error('this has grown past what the browser\'s model can hold at once');
           if (kept.length <= 1) throw new Error('this message alone is more than the browser\'s model can take in');
           kept = kept.slice(Math.max(1, Math.ceil((kept.length - 1) / 3)));
           while (kept.length > 1 && kept[0].role !== 'user') kept = kept.slice(1);
@@ -2622,8 +2626,8 @@
       }
     }
 
-    async function complete(messages, onText, system = settings.system) {
-      if (settings.kind === 'nano') return completeBuiltIn(messages, onText, system);
+    async function complete(messages, onText, system = settings.system, opts = {}) {
+      if (settings.kind === 'nano') return completeBuiltIn(messages, onText, system, opts);
       if (settings.kind === 'anthropic') {
         const res = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
@@ -2678,12 +2682,59 @@
     // runs: shown in a panel at the right, in a frame sealed from this page (it may run scripts,
     // and can reach nothing of the dialogue, this browser's storage or my keys). It is a message
     // like any other, so it is revised like any other, by hand or by an AI, and every version is kept.
-    const isPage = text => /^\s*(<!doctype html|<html[\s>])/i.test(text || '');
+    //
+    // What it is made of is a few files. One file, index.html, is simply the message's text.
+    // More than one are written one after another, each under a line "=== its name".
+    const filesIn = text => {
+      const files = new Map(), t = text || '';
+      if (!/^=== \S+[ \t]*\n/.test(t)) { if (/^\s*(<!doctype html|<html[\s>])/i.test(t)) files.set('index.html', t); return files; }
+      for (const part of t.split(/^=== /m).slice(1)) { const at = part.indexOf('\n'); files.set(part.slice(0, at < 0 ? part.length : at).trim(), at < 0 ? '' : part.slice(at + 1).replace(/\n$/, '')); }
+      return files;
+    };
+    const bundleOf = files => files.size === 1 && files.has('index.html') ? files.get('index.html')
+      : [...files].sort(([a], [b]) => (b === 'index.html') - (a === 'index.html') || a.localeCompare(b)).map(([name, body]) => '=== ' + name + '\n' + body).join('\n');
+    const isPage = text => filesIn(text).has('index.html');
+    // The page as it is run: index.html, with the files it names beside it put in where it names them.
+    // (The frame is sealed and has no address to fetch them from, so this is all the serving there is.)
+    function served(text) {
+      const files = filesIn(text), safe = body => body.replace(/<\/(script|style)/gi, '<\\/$1');
+      return (files.get('index.html') || '')
+        .replace(/<link\b[^>]*\bhref=["']?\.?\/?([\w.-]+)["']?[^>]*>/gi, (all, name) => files.has(name) ? '<style>\n' + safe(files.get(name)) + '\n</style>' : all)
+        .replace(/<script\b[^>]*\bsrc=["']?\.?\/?([\w.-]+)["']?[^>]*>\s*<\/script>/gi, (all, name) => files.has(name) ? '<script>\n' + safe(files.get(name)) + '\n<\/script>' : all);
+    }
     let staged = null; // the place whose page is running at the right
-    const PAGE_SYSTEM = 'You write one small, complete, self-contained HTML file: its styles in a <style> element, its scripts in a <script> element, nothing loaded from anywhere else. Reply with the whole file and nothing else: begin with <!doctype html>, end with </html>, no explanation, no code fences. Keep it short.';
-    function pageIn(text) {
-      const a = text.search(/<!doctype html|<html[\s>]/i), b = text.toLowerCase().lastIndexOf('</html>');
-      return a < 0 ? '' : (b > a ? text.slice(a, b + 7) : text.slice(a).replace(/\n?```\s*$/, '')).trim();
+    // An AI builds with hands, not by reciting a file: it is granted the page's few files and
+    // nothing else (a scoped file system, from @spoon/ix: what is outside the grant has no name),
+    // and each turn it does one thing there, said as one JSON object: list, read, write, done.
+    const BUILD_SYSTEM = 'You build a small web page out of a few files. You act by replying with exactly one JSON object each turn and nothing else:\n'
+      + '{"do":"list"} shows the files.\n{"do":"read","path":"index.html"} shows one file.\n{"do":"write","path":"style.css","content":"the whole file"} writes one file, replacing it.\n{"do":"done","say":"one short sentence about what you did"} finishes.\n'
+      + 'index.html is the page. It may use other files beside it by name: <link rel="stylesheet" href="style.css"> and <script src="app.js"><\/script>. Nothing may be loaded from anywhere else: no outside images, fonts or scripts. '
+      + 'To change a file, read it first, then write the whole file again. Keep files short. When the page does what was asked, reply with done.';
+    const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['list', 'read', 'write', 'done'] }, path: { type: 'string' }, content: { type: 'string' }, say: { type: 'string' } }, required: ['do'] };
+    const stepIn = text => { try { const a = text.indexOf('{'), b = text.lastIndexOf('}'); const o = JSON.parse(text.slice(a, b + 1)); return o && typeof o.do === 'string' ? o : null; } catch { return null; } };
+    const NAME = /^[\w-]+\.(html|css|js|json|txt|svg|md)$/;
+    async function work(grant, task, onStep) {
+      const listing = () => { const names = grant.readDir('/'); return names.length ? names.map(n => `${n} (${grant.readFile(n).length} characters)`).join(', ') : 'none yet'; };
+      const messages = [{ role: 'user', content: task + '\n\nFiles now: ' + listing() + '.' }], did = [];
+      let wrote = false, say = '';
+      for (let i = 0; i < 8; i++) {
+        let text;
+        try { text = await complete(messages, t => onStep(did, t), BUILD_SYSTEM, { constraint: STEP, whole: true }); }
+        catch (e) { if (wrote) break; throw e; } // (what it had written is kept)
+        const step = stepIn(text || '');
+        messages.push({ role: 'assistant', content: text || '{}' });
+        let back;
+        if (!step) back = 'That was not one JSON object. Reply with one JSON object.';
+        else if (step.do === 'done') { say = typeof step.say === 'string' ? step.say : ''; break; }
+        else if (step.do === 'list') { did.push('list'); back = 'Files: ' + listing() + '.'; }
+        else if (step.do === 'read') { did.push('read ' + step.path); try { back = 'Contents of ' + step.path + ':\n' + grant.readFile(String(step.path)); } catch (e) { back = 'Error: ' + e.message + '. Files: ' + listing() + '.'; } }
+        else if (step.do === 'write') {
+          if (!NAME.test(step.path || '') || typeof step.content !== 'string') back = 'Error: a file needs a plain name such as index.html, style.css or app.js, and its whole content.';
+          else { grant.writeFile(step.path, step.content); wrote = true; did.push('write ' + step.path); back = 'Written. Files: ' + listing() + '. Write another file if one is needed, or reply with done.'; }
+        } else back = 'Error: do must be list, read, write or done.';
+        messages.push({ role: 'user', content: back });
+      }
+      return { wrote, say, did };
     }
     function drawStage() {
       const st = $('stage');
@@ -2693,15 +2744,17 @@
       if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } return; }
       const list = versionsOf(staged), v = shown(staged);
       $('stageTitle').textContent = list.length > 1 ? `version ${list.indexOf(v) + 1} of ${list.length}` : 'a page';
-      if (st.dataset.v !== v.id) { st.dataset.v = v.id; $('stageFrame').srcdoc = v.content; } // (only a change of version runs it again)
+      if (st.dataset.v !== v.id) { st.dataset.v = v.id; $('stageFrame').srcdoc = served(v.content); } // (only a change of version runs it again)
     }
     // Ask my AI for a page: a new one that does what the message at `parentId` says, or, with
     // `place`, a new version of the page there, changed as `ask` says.
     async function build(parentId, place = null, ask = '') {
       if (!aiReady() || !nodes.has(parentId)) return;
       const was = place ? shown(place) : null;
-      const words = was ? 'The file as it is:\n\n' + was.content + '\n\nChange it so that: ' + ask
-        : 'Make a page for this:\n\n' + shown(parentId).content;
+      // (its grant: this one page's files, in a file system of its own)
+      const grant = new ScopedVfs(new Vfs(), 'pages/' + (place || 'new'));
+      if (was) for (const [name, body] of filesIn(was.content)) grant.writeFile(name, body);
+      const task = was ? 'Change the page so that: ' + ask : 'Make a page for this:\n\n' + shown(parentId).content;
       pending.set(parentId, (pending.get(parentId) || 0) + 1);
       notice = '';
       publishPresence();
@@ -2709,12 +2762,15 @@
       const mine = gen;
       let made = null;
       try {
-        const text = await complete([{ role: 'user', content: words }], t => { if (mine === gen) showWriting(parentId, t); }, PAGE_SYSTEM).finally(() => writingNow.delete(parentId));
+        const { wrote, say } = await work(grant, task, (did, t) => { if (mine === gen) showWriting(parentId, [...did.map(d => '· ' + d), t].join('\n')); }).finally(() => writingNow.delete(parentId));
         if (mine !== gen) return;
-        const page = pageIn(text || '');
-        if (!page) notice = 'your ai did not write a page';
+        const files = new Map(grant.readDir('/').map(name => [name, grant.readFile(name)]));
+        const page = bundleOf(files);
+        if (!wrote) notice = 'your ai changed nothing' + (say ? ': ' + say.slice(0, 100) : '');
+        else if (!files.has('index.html')) notice = 'your ai wrote no index.html';
         else if (was) made = append(nodes.get(place).parent, page.slice(0, 40_000), myAI(), { revises: was.id, over: was.sig });
         else made = append(parentId, page.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
+        if (made && say) notice = say.slice(0, 160);
       } catch (err) {
         if (mine !== gen) return;
         notice = `your ai: ${err.message}`.slice(0, 160);
