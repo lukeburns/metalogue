@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nano · changes to this page, kept in this browser</title>
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); --soft: color-mix(in srgb, currentColor 60%, transparent); --mark: #c2410c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 20px 80px; }
+  h1 { font-size: 16px; margin: 0 0 2px; }
+  p { margin: 4px 0; }
+  .soft { color: var(--soft); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+  input[type=text], select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+  input[type=text] { flex: 1; min-width: 180px; }
+  textarea { width: 100%; font: 12px/1.45 ui-monospace, Menlo, monospace; tab-size: 2; white-space: pre; resize: vertical; }
+  #text { height: 44vh; }
+  #to { height: 22vh; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: currentColor; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.go { border-color: var(--mark); color: var(--mark); }
+  h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); margin: 26px 0 6px; font-weight: 600; }
+  .state { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; margin: 10px 0 4px; }
+  .dot::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--soft); margin-right: 6px; }
+  .dot.on::before { background: #16a34a; }
+  .dot.no::before { background: var(--mark); }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { border-top: 1px solid var(--line); padding: 8px 0; display: flex; gap: 10px; align-items: baseline; }
+  li .what { flex: 1; min-width: 0; }
+  li code, .mono { font: 12px ui-monospace, Menlo, monospace; }
+  li .gone { color: var(--mark); }
+  details pre { font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; margin: 4px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; max-height: 200px; overflow: auto; }
+  #say { min-height: 1.5em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>nano</h1>
+  <p class="soft">An experiment. Changes to this page's own files, made here by the model built into this browser or by hand, kept in this browser only, and laid over the files as they are served. Nothing on disk is touched, and nothing leaves this machine.</p>
+  <div class="state">
+    <span id="sWorker" class="dot">worker…</span>
+    <span id="sModel" class="dot">model…</span>
+    <label><input type="checkbox" id="on"> serve my changes</label>
+    <a id="open" href="./">open the page</a>
+    <a id="bare" href="./?bare">open it as the host has it</a>
+  </div>
+
+  <h2>A file</h2>
+  <div class="row">
+    <select id="file"></select>
+    <input type="text" id="find" placeholder="find in this file, Enter for the next">
+    <span id="where" class="soft"></span>
+  </div>
+  <textarea id="text" readonly spellcheck="false"></textarea>
+  <p class="soft">Shown with your changes applied. Select the lines to change, as few as carry the change.</p>
+
+  <h2>A change</h2>
+  <div class="row">
+    <input type="text" id="ask" placeholder="what should be different about the selected lines?">
+    <button id="nano" class="go">ask the model</button>
+    <button id="hand">change by hand</button>
+  </div>
+  <p id="say" class="soft"></p>
+  <textarea id="to" spellcheck="false" placeholder="what the selected lines become: written by the model, or by you, and yours to correct before it is kept"></textarea>
+  <div class="row">
+    <button id="keep" class="go" disabled>keep this change</button>
+    <button id="drop" disabled>discard</button>
+  </div>
+
+  <h2>Changes kept in this browser</h2>
+  <ul id="list"></ul>
+  <div class="row"><button id="clear">remove all</button></div>
+</main>
+<script type="module">
+  const STORE = 'nano', KEY = '/~nano/changes';
+  const FILES = ['index.html', '404.html', 'reading.mjs', 'event.mjs', 'sign.mjs', 'hold.mjs', 'nip44.mjs', 'link.mjs', 'trace/recorder.js', 'trace/player.js', 'trace/record.js', 'trace/scrubber.js', 'trace/state.js', 'trace/still.js', 'trace/timeline.js'];
+  const $ = id => document.getElementById(id);
+  const say = t => { $('say').textContent = t; };
+
+  // ---- what is kept: { off, files: { name: [{ find, replace, ask, by, at }] } }
+  let all = { files: {} };
+  async function load() {
+    try { const r = await (await caches.open(STORE)).match(KEY); if (r) all = await r.json(); } catch {}
+    all.files ||= {};
+  }
+  async function save() {
+    await (await caches.open(STORE)).put(KEY, new Response(JSON.stringify(all), { headers: { 'content-type': 'application/json' } }));
+  }
+
+  // ---- the file in view: as the host has it, and with the changes that fit
+  let bare = '', now = '', pick = null; // pick: { find } the selected words a change is being made to
+  const fits = (text, c) => text.split(c.find).length === 2;
+  function over(text, changes) {
+    const state = [];
+    for (const c of changes) { const ok = fits(text, c); state.push(ok); if (ok) text = text.replace(c.find, () => c.replace); }
+    return { text, state };
+  }
+  async function show() {
+    const name = $('file').value;
+    bare = await (await fetch('./' + name + '?bare', { cache: 'no-store' })).text();
+    now = over(bare, all.files[name] || []).text;
+    $('text').value = now;
+    $('where').textContent = now.split('\n').length + ' lines';
+    list();
+  }
+  function selected() {
+    const t = $('text');
+    let a = t.selectionStart, b = t.selectionEnd;
+    if (a === b) return null;
+    // whole lines: a change to part of a line is a change to the line
+    a = now.lastIndexOf('\n', a - 1) + 1;
+    const e = now.indexOf('\n', b - (now[b - 1] === '\n' ? 1 : 0));
+    b = e < 0 ? now.length : e;
+    return now.slice(a, b);
+  }
+  $('find').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !$('find').value) return;
+    const t = $('text'), q = $('find').value.toLowerCase(), low = now.toLowerCase();
+    let i = low.indexOf(q, t.selectionEnd);
+    if (i < 0) i = low.indexOf(q);
+    if (i < 0) { $('where').textContent = 'not found'; return; }
+    t.focus(); t.setSelectionRange(i, i + q.length);
+    const line = now.slice(0, i).split('\n').length;
+    t.scrollTop = Math.max(0, (line - 6) * parseFloat(getComputedStyle(t).lineHeight));
+    $('where').textContent = 'line ' + line;
+    $('find').focus();
+  });
+
+  // ---- making a change
+  function begin() {
+    const words = selected();
+    if (!words) { say('Select the lines to change first.'); return null; }
+    if (now.split(words).length !== 2) { say('Those lines occur more than once in the file. Select a little more, so the change has one place to go.'); return null; }
+    pick = { find: words };
+    $('keep').disabled = $('drop').disabled = false;
+    return words;
+  }
+  $('hand').onclick = () => { const w = begin(); if (w === null) return; $('to').value = w; $('to').focus(); say('Change the lines below, then keep.'); pick.by = 'hand'; };
+
+  const LM = globalThis.LanguageModel || globalThis.ai?.languageModel;
+  const SYSTEM = 'You edit source code. You are given an excerpt of a file and a request. Reply with the whole excerpt rewritten to satisfy the request, and nothing else: no explanation, no code fences, no comments about what you did. Keep everything the request does not ask to change exactly as it is, including indentation.';
+  async function model() {
+    if (!LM) return 'none';
+    try { return LM.availability ? await LM.availability() : (await LM.capabilities()).available; } catch { return 'none'; }
+  }
+  $('nano').onclick = async () => {
+    const words = begin();
+    if (words === null) return;
+    if (!$('ask').value.trim()) { say('Say what should be different.'); return; }
+    if (!LM) { say('This browser offers no built-in model to a page. In Chrome: chrome://flags/#prompt-api-for-gemini-nano, then relaunch.'); return; }
+    pick.by = 'model'; pick.ask = $('ask').value.trim();
+    $('nano').disabled = true; $('to').value = '';
+    let session;
+    try {
+      say('Starting the model…');
+      const first = { initialPrompts: [{ role: 'system', content: SYSTEM }] };
+      const watch = { monitor(m) { m.addEventListener('downloadprogress', e => say('Fetching the model: ' + Math.round(e.loaded * 100) + '%')); } };
+      try { session = await LM.create({ ...first, ...watch, expectedOutputs: [{ type: 'text', languages: ['en'] }] }); }
+      catch { session = await LM.create({ ...first, ...watch }); }
+      const prompt = 'Request: ' + pick.ask + '\n\nExcerpt:\n' + words;
+      const room = session.inputQuota ?? session.maxTokens, need = session.measureInputUsage ? await session.measureInputUsage(prompt).catch(() => null) : null;
+      if (room && need && need * 2 > room) say('This is a lot for the model: ' + need + ' of ' + room + ' tokens going in, and it has to write as much back. Fewer lines will go better.');
+      else say('Writing…');
+      let out = '';
+      for await (const chunk of session.promptStreaming(prompt)) {
+        out = out && chunk.startsWith(out) ? chunk : out + chunk; // (older builds send the whole text so far each time)
+        $('to').value = out;
+      }
+      const fenced = out.trim().match(/^```[\w-]*\n([\s\S]*?)\n?```$/);
+      $('to').value = fenced ? fenced[1] : out.replace(/\n+$/, '');
+      say('Read it before keeping it: a small model often drops indentation or a line it was not asked to touch. It is yours to correct.');
+    } catch (e) {
+      say('The model did not answer: ' + (e?.message || e));
+    } finally {
+      try { session?.destroy(); } catch {}
+      $('nano').disabled = false;
+    }
+  };
+  function done() { pick = null; $('to').value = ''; $('keep').disabled = $('drop').disabled = true; }
+  $('drop').onclick = () => { done(); say(''); };
+  $('keep').onclick = async () => {
+    if (!pick) return;
+    const name = $('file').value, replace = $('to').value;
+    if (replace === pick.find) { say('Nothing changed.'); return; }
+    (all.files[name] ||= []).push({ find: pick.find, replace, ask: pick.ask || '', by: pick.by || 'hand', at: Date.now() });
+    await save();
+    const at = $('text').scrollTop;
+    done();
+    await show();
+    $('text').scrollTop = at;
+    say('Kept. Open the page, or reload it, to see it served.');
+  };
+
+  // ---- the changes kept
+  function list() {
+    const ul = $('list');
+    ul.textContent = '';
+    let any = false;
+    for (const [name, changes] of Object.entries(all.files)) {
+      if (!changes.length) continue;
+      any = true;
+      const state = name === $('file').value ? over(bare, changes).state : null;
+      changes.forEach((c, i) => {
+        const li = document.createElement('li'), what = document.createElement('div'), d = document.createElement('details'), s = document.createElement('summary');
+        what.className = 'what';
+        s.innerHTML = '<code></code> <span></span> <span class="soft"></span>';
+        s.children[0].textContent = name;
+        s.children[1].textContent = c.ask || '(by hand)';
+        s.children[2].textContent = '· ' + (c.by === 'model' ? 'the model' : 'by hand') + (state ? state[i] ? '' : ' · ' : '');
+        if (state && !state[i]) { const g = document.createElement('span'); g.className = 'gone'; g.textContent = 'no longer fits the file, left out'; s.append(g); }
+        const was = document.createElement('pre'), is = document.createElement('pre');
+        was.textContent = c.find; is.textContent = c.replace;
+        d.append(s, 'was', was, 'now', is);
+        what.append(d);
+        const x = document.createElement('button');
+        x.textContent = 'remove';
+        x.onclick = async () => { all.files[name].splice(i, 1); await save(); show(); };
+        li.append(what, x);
+        ul.append(li);
+      });
+    }
+    if (!any) { const li = document.createElement('li'); li.className = 'soft'; li.textContent = 'None. The page is served as the host has it.'; ul.append(li); }
+  }
+  $('clear').onclick = async () => { if (!confirm('Remove every change kept in this browser?')) return; all.files = {}; await save(); show(); };
+  $('on').onchange = async () => { all.off = !$('on').checked; await save(); };
+  $('file').onchange = () => { done(); show(); };
+
+  // ---- start
+  for (const f of FILES) $('file').append(new Option(f, f));
+  await load();
+  $('on').checked = !all.off;
+  await show();
+  if ('serviceWorker' in navigator) {
+    try {
+      await navigator.serviceWorker.register('./sw.js');
+      await navigator.serviceWorker.ready;
+      $('sWorker').textContent = 'worker serving this site in this browser'; $('sWorker').classList.add('on');
+    } catch (e) { $('sWorker').textContent = 'no worker: ' + e.message; $('sWorker').classList.add('no'); }
+  } else { $('sWorker').textContent = 'this browser has no service workers'; $('sWorker').classList.add('no'); }
+  const m = await model();
+  const ready = m === 'available' || m === 'readily';
+  $('sModel').textContent = ready ? 'built-in model ready' : m === 'none' || m === 'unavailable' || m === 'no' ? 'no built-in model offered to this page' : 'built-in model: ' + m + ' (it is fetched on first use)';
+  $('sModel').classList.add(ready ? 'on' : m === 'none' || m === 'unavailable' || m === 'no' ? 'no' : 'dot');
+</script>
+</body>
+</html>
