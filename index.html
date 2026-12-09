@@ -4184,8 +4184,12 @@
         a.title = `${k.count} message${k.count === 1 ? '' : 's'} · ${ago(k.t)}`;
         const row = el('div', 'side-row');
         const forget = button('side-forget', '×', () => {
-          if (!confirm('Forget this dialogue in this browser?\n\nOnly this browser\'s copy is removed. Anyone else who has it keeps theirs, and it comes back if you open its link while they are here.')) return;
+          if (!confirm(privs[k.room]
+            ? 'Forget this private dialogue in this browser?\n\nThis browser\'s copy and its key are removed. Anyone else in it keeps theirs. One between you and one other person can be opened again from the edge of a message of theirs; any other needs its key sent to you again.'
+            : 'Forget this dialogue in this browser?\n\nOnly this browser\'s copy is removed. Anyone else who has it keeps theirs, and it comes back if you open its link while they are here.')) return;
           localStorage.removeItem(`dialogue:tree:${k.room}`);
+          if (privs[k.room]) { delete privs[k.room]; keepPrivs(); } // (a private dialogue's key goes with it)
+          keep(k.room, []);
           if (k.room === ROOM) { nodes.clear(); openRoom({ home: true }); }
           refreshSide();
         });
@@ -4201,7 +4205,15 @@
         a.append(el('span', '', 'A private dialogue, nothing in it yet'));
         a.href = BASE + encodeURIComponent(room);
         const row = el('div', 'side-row');
-        row.append(a);
+        const forget = button('side-forget', '×', () => {
+          delete privs[room];
+          keepPrivs();
+          if (room === ROOM) openRoom({ home: true });
+          refreshSide();
+        });
+        forget.title = 'remove this private dialogue from this browser';
+        forget.setAttribute('aria-label', forget.title);
+        row.append(a, forget);
         list.append(row);
       }
       list.querySelectorAll('a.side-item').forEach(a => { const room = decodeURIComponent(a.getAttribute('href').slice(BASE.length)); if (privs[room]) { a.classList.add('private'); a.title = 'private: only its people hold its key · ' + a.title; } });
