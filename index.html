@@ -814,6 +814,7 @@
         <span id="notice" class="notice"></span>
         <button type="button" id="retireBtn" class="link-btn" hidden title="close this branch: nothing more is written into it, and it is set aside at the right of the map. It can be reopened. Leaves no message. · ⌘⌫ when the reply box is empty">retire this branch</button>
         <button type="button" id="joinBtn" class="link-btn" hidden title="bring another line to meet this one: choose it, then write the message where they meet. Or ⌘-click a line on the map. · ⌘J">join…</button>
+        <button type="button" id="stopBtn" class="link-btn" hidden title="stop my AI where it is, and tell an assistant I brought to leave what it is doing here">stop</button>
         <button type="button" id="summonBtn" class="link-btn" hidden>summon ai here</button>
         <button type="button" id="pageBtn" class="link-btn" title="the files written on this line: run the page, read them, step back through the writes" hidden>page</button>
         <button type="button" id="appendBtn" class="link-btn">Append</button>
@@ -1213,6 +1214,7 @@
     store.set('dialogue:localId', me);
 
     const pending = new Map(); // parentId -> number of AI replies in flight (mine)
+    const halts = new Set(); // one for each of them: the way to stop it
     let following = null; // userId of someone whose steps carry me with them
     let notice = '';
     const unread = new Set(); // messages from others that reached me here and that I have not yet read past
@@ -2619,6 +2621,7 @@
         // (It can go quiet with no error: a model still being fetched, or one that has stopped. After a
         // while with no word from it, it is given up on, and that is said, not left looking like nothing.)
         const stop = new AbortController();
+        if (opts.signal) { if (opts.signal.aborted) stop.abort(); else opts.signal.addEventListener('abort', () => stop.abort(), { once: true }); } // (and it is stopped when I say stop)
         let heard = Date.now();
         const watch = setInterval(() => { if (Date.now() - heard > 45000) stop.abort(); }, 1000);
         first.signal = stop.signal;
@@ -2637,6 +2640,7 @@
             return text.trim();
           }
         } catch (e) {
+          if (opts.signal?.aborted) throw new Error('stopped');
           if (stop.signal.aborted) throw new Error('the browser\'s model went quiet for 45 seconds and was given up on (if it is still being fetched, try again in a while; otherwise reload the page)');
           if (e?.name !== 'QuotaExceededError') throw e;
           full = true;
@@ -2654,7 +2658,7 @@
       if (settings.kind === 'nano') return completeBuiltIn(messages, onText, system, opts);
       if (settings.kind === 'anthropic') {
         const res = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
+          method: 'POST', signal: opts.signal,
           headers: {
             'content-type': 'application/json',
             'x-api-key': settings.key,
@@ -2669,7 +2673,7 @@
       }
       const base = (settings.base || 'https://api.openai.com/v1').replace(/\/+$/, '');
       const res = await fetch(base + '/chat/completions', {
-        method: 'POST',
+        method: 'POST', signal: opts.signal,
         headers: {
           'content-type': 'application/json',
           ...(settings.key ? { authorization: `Bearer ${settings.key}` } : {}),
@@ -2852,7 +2856,7 @@
       return (missing.length ? 'Do not rewrite index.html for that: write ' + missing.map(n => 'the file ' + n).join(', then ') + ' now, with {"do":"write","path":"' + missing[0] + '","content":"..."}.' : '')
         + (other ? (missing.length ? ' Then fix' : 'Fix') + ' the other problem by writing again, whole, the file that has it: index.html, or the script if the script is what is missing something.' : '');
     }
-    async function act(parentId, onShow, commit) {
+    async function act(parentId, onShow, commit, signal) {
       const path = lineage(parentId), own = myAI();
       const who = n => n.author === own ? 'you' : n.author === me ? 'person' : isAI(n.author) ? 'another AI' : 'someone else';
       const pageNote = c => 'wrote ' + [...filesIn(c)].map(([f, b]) => `${f} (${b.split('\n').length} lines)`).join(', ');
@@ -2877,9 +2881,9 @@
         + '\n\nAnswer the last message.' }];
       const did = [];
       let wrote = false, nudges = 0, text = '';
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < 12 && !signal?.aborted; i++) {
         let raw;
-        try { raw = await complete(messages, t => onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n')), ACT_SYSTEM, { constraint: STEP, whole: true }); }
+        try { raw = await complete(messages, t => onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n')), ACT_SYSTEM, { constraint: STEP, whole: true, signal }); }
         catch (e) { if (wrote) break; throw e; } // (what it had written is kept)
         const step = stepIn(raw || '');
         messages.push({ role: 'assistant', content: raw || '{}' });
@@ -2968,6 +2972,8 @@
       publishPresence();
       render();
       let reply = null;
+      const halt = new AbortController(); // ("stop" ends it; what it had already written into the dialogue stays)
+      halts.add(halt);
       const mine = gen, key = TREE_KEY;
       try {
         // The whole reply lands at once, as a single immutable node, like anyone else's.
@@ -2989,8 +2995,8 @@
           under = reply.id; staged = true; stageV = null;
           render();
         };
-        const acted = settings.kind === 'nano' ? await act(parentId, show, commit).finally(() => writingNow.delete(parentId)) : null;
-        const text = acted ? acted.text : await complete(buildMessages(parentId), show).finally(() => writingNow.delete(parentId));
+        const acted = settings.kind === 'nano' ? await act(parentId, show, commit, halt.signal).finally(() => writingNow.delete(parentId)) : null;
+        const text = acted ? acted.text : await complete(buildMessages(parentId), show, settings.system, { signal: halt.signal }).finally(() => writingNow.delete(parentId));
         if (mine !== gen) {
           // I opened another dialogue while it was writing. The reply is put with the one it
           // answers, in what this browser holds of it, and goes out to others when I return.
@@ -3008,11 +3014,12 @@
         if (text && reply) reply = append(under, text.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
         else if (text && from) reply = append(from.parent, text.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {});
         else if (text) reply = append(parentId, text.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
-        else if (!acted?.wrote && !notice) notice = 'your ai returned nothing';
+        else if (!acted?.wrote && !notice && !halt.signal.aborted) notice = 'your ai returned nothing';
       } catch (err) {
-        if (mine !== gen) return;
-        notice = `your ai: ${err.message}`.slice(0, 160);
+        if (mine !== gen) { halts.delete(halt); return; }
+        notice = halt.signal.aborted ? '' : `your ai: ${err.message}`.slice(0, 160);
       }
+      halts.delete(halt);
       const left = pending.get(parentId) - 1;
       if (left > 0) pending.set(parentId, left); else pending.delete(parentId);
       publishPresence();
@@ -3352,6 +3359,11 @@
       if (!cannot) $('askInput').focus();
     }
     function shutAsk() { if (!asking) return; asking = false; $('asker').hidden = true; try { CSS.highlights?.delete('held'); } catch {} }
+    // The assistants I brought that are at work here: writing a reply, or with a request of mine not yet answered.
+    function assistantsBusy() {
+      const open = tasks.some(t => t.room === ROOM && t.answer === undefined && Date.now() - t.t < 600_000);
+      return myAssistants().filter(p => open || (p.composing || []).length);
+    }
     async function sendAsk() {
       const words = $('askInput').value.trim(), to = myAssistants();
       if (!words || !to.length || !sendNote || !signer) return;
@@ -4208,6 +4220,7 @@
       $('replyInput').placeholder = slot ? 'Begin another line here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
       $('summonBtn').hidden = !(aiReady() && head) || (!!slot && !(nodes.has(slot.from) && upOf(slot.from)));
       $('summonBtn').textContent = settings.kind === 'nano' ? 'summon nano' : 'summon ai here';
+      $('stopBtn').hidden = !(halts.size || assistantsBusy().length);
       $('pageBtn').hidden = !writesOn(head).length; $('pageBtn').textContent = staged ? 'close files' : 'files';
       drawStage();
       // A retired line is not written into. Whoever began it can open it again.
@@ -4562,6 +4575,24 @@
     $('appendBtn').addEventListener('click', reply);
     // (while I am beginning a line beside a message, the AI is asked for one there too: another answer to what that message answers)
     $('stageShut').addEventListener('click', () => { staged = false; render(); });
+    // Stop. My page's own AI is cut off where it is: what it had written stays, the rest is not
+    // made. An assistant I brought runs elsewhere and cannot be cut off from here, so it is
+    // told, in a note only it sees, to leave what it is doing; the requests I had out to it are closed.
+    $('stopBtn').addEventListener('click', async () => {
+      for (const h of halts) h.abort();
+      const busy = assistantsBusy();
+      if (busy.length && sendNote && signer) {
+        for (const p of busy) {
+          const n = { id: crypto.randomUUID(), parent: 'note:' + p.id, content: 'Stop. Leave what you are doing in this room and for me now, as it stands: write nothing more here, start nothing new, and wait until I ask again.', author: me, t: Date.now() };
+          await signNode(n, signer.key, signer.sign);
+          sendNote(n, { target: [p.id] });
+        }
+        for (const t of tasks) if (t.room === ROOM && t.answer === undefined) t.answer = 'stopped';
+        keepTasks(); drawTasks();
+        notice = 'told your assistant to stop';
+      }
+      render();
+    });
     $('stageView').addEventListener('click', () => { stageSrc = !stageSrc; render(); });
     $('pageBtn').addEventListener('click', () => { staged = !staged; stageV = null; stageTab = 'index.html'; stageSrc = false; render(); });
     $('stageReload').addEventListener('click', () => { const f = $('stageFrame'), d = f.srcdoc; f.srcdoc = ''; requestAnimationFrame(() => { f.srcdoc = d; }); });
