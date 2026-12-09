@@ -642,6 +642,11 @@
     /* Enter sends; the button stays in the page for assistive tech but is not shown */
     #appendBtn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     body.fresh .composer { padding-bottom: 1rem; }
+    /* on a dialogue not yet begun: where it will be kept */
+    .keep-row { display: none; }
+    body.fresh .keep-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+    .keep-row select { appearance: none; background: none; border: none; padding: 0.1rem 0.2rem; font-family: var(--font-sans); font-size: 0.78rem; color: var(--muted); cursor: pointer; text-align: right; }
+    .keep-row select:hover, .keep-row select:focus { color: var(--ink); outline: none; }
     body.fresh .composer-footer { display: none; }
 
     /* ==================== SETTINGS ==================== */
@@ -740,6 +745,9 @@
       <div id="retiredBar" class="retired-bar" hidden></div>
       <div id="carryBar" class="retired-bar" hidden></div>
       <textarea id="replyInput" rows="1" placeholder="Reply..."></textarea>
+      <div id="keepRow" class="keep-row" title="where this dialogue will live">
+        <select id="keepSel" aria-label="Where this dialogue is kept"></select>
+      </div>
       <div class="composer-footer">
         <span id="notice" class="notice"></span>
         <button type="button" id="retireBtn" class="link-btn" hidden title="close this branch: nothing more is written into it, and it is set aside at the right of the map. It can be reopened. Leaves no message. · ⌘⌫ when the reply box is empty">retire this branch</button>
@@ -828,7 +836,7 @@
       <label class="check"><input type="checkbox" id="x_nav" /> Move through the tree with the arrow keys; the lines beside mine are shown faded, left and right of where they leave (in place of the switcher, the stubs and the columns)</label>
       <label class="check"><input type="checkbox" id="x_author" /> Show whose each message is, in a colour worked out from their key: a rule down its left edge, and its point on the map</label>
       <label class="check"><input type="checkbox" id="x_select" /> Select a run of messages (Shift with up and down, or Shift with a click), and move it: carry it to another message and place it there as a branch</label>
-      <label>Relays that keep my rooms while no one is in them (Nostr relay addresses, wss://…, separated by spaces; empty for none). What they are given is encrypted under the room's address. Takes effect when a room is next opened.
+      <label>My relays: Nostr relays a dialogue can be kept on while no one is in it (addresses, wss://…, separated by spaces). Whether a dialogue is kept there is chosen where it is begun, under the box. What a relay is given is encrypted under the dialogue's address.
         <input type="text" id="s_relays" placeholder="none" />
       </label>
       <label class="check"><input type="checkbox" id="x_home" /> On retiring a branch, go to the leftmost branch still open</label>
@@ -890,6 +898,7 @@
     // either, so 404.html sends the visit here as ?room=…&at=… and the address is put back.
     // Old #room links still work.
     // ROOM, VISIT and HOME change when another dialogue is opened without leaving the page.
+    let KEPT_IN_LINK = null; // the relays the address says this room is kept on (see keptOf)
     let READING = ''; // which versions of revised messages the address asks to be read (see readingOf)
     let { ROOM, BASE, QUERY, VISIT, HOME } = (() => {
       const url = new URL(location.href);
@@ -903,6 +912,8 @@
       const room = named;
       const at = (url.searchParams.get('at') || '').trim() || null;
       READING = url.searchParams.get('v') || '';
+      KEPT_IN_LINK = url.searchParams.get('kept');
+      url.searchParams.delete('kept');
       url.searchParams.delete('room');
       url.searchParams.delete('at');
       url.searchParams.delete('v');
@@ -916,6 +927,7 @@
       return BASE + encodeURIComponent(ROOM) + (who && creator && who !== creator ? '/' + encodeURIComponent(who) : '');
     };
     const addressOf = who => location.origin + pathOf(who);
+    const relayList = text => String(text || '').split(/[\s,]+/).filter(u => /^wss?:\/\/[^\s?#]+$/.test(u)).slice(0, 6);
     window.addEventListener('hashchange', () => { if (location.hash.length > 1) location.reload(); });
 
     const store = {
@@ -929,7 +941,7 @@
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keep: 'none', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
       store.get('dialogue:settings', {})
     );
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
@@ -981,6 +993,15 @@
         }
       } catch {}
     }
+
+    // Where a room is kept. A room lives in the pages of those who have seen it, and, if its
+    // beginner chose so, on relays as well (see hold.mjs). That choice belongs to the room: it
+    // is made where a dialogue is begun, remembered here per room, and travels in the invitation
+    // (`?kept=`), so that whoever is invited looks in the same place even if no one is home.
+    const keptOf = room => relayList((store.get('dialogue:kept', {})[room] || []).join(' '));
+    const keep = (room, urls) => { const all = store.get('dialogue:kept', {}); if (urls.length) all[room] = urls; else delete all[room]; store.set('dialogue:kept', all); };
+    if (KEPT_IN_LINK !== null && !HOME) keep(ROOM, [...new Set([...keptOf(ROOM), ...relayList(KEPT_IN_LINK)])].slice(0, 6));
+    const withKept = address => { const k = keptOf(ROOM); return k.length ? address + (address.includes('?') ? '&' : '?') + 'kept=' + encodeURIComponent(k.join(',')) : address; };
 
     // Events (see event.mjs). What I write is a Nostr event: its id is the hash of what it says,
     // and it is signed by a key of the Nostr kind (secp256k1), which a binding ties to the key I
@@ -1903,7 +1924,7 @@
     let netState = 'connecting';
 
     // The relays keeping this room, if any (see hold.mjs). They are given the events I hold, and the bindings of their keys.
-    let held = null;
+    let held = null, rehold = () => {};
     const heldEvents = list => {
       const evs = list.filter(n => n.ev && n.ev.sig).map(n => n.ev);
       return [...new Set(evs.map(e => e.pubkey))].map(k => binds.get(k)?.ev).filter(Boolean).concat(evs);
@@ -2058,9 +2079,12 @@
         action.onMessage(take);
         // The relays, if I have named any: what they hold of this room comes in as if from a peer,
         // and once a relay has said what it holds, it is given what I hold that it lacks.
-        const urls = anon ? [] : settings.relays.split(/[\s,]+/).filter(u => /^wss?:\/\//.test(u)).slice(0, 6);
-        if (urls.length) roomKeys(APP_ID, ROOM).then(keys => {
+        rehold = () => {
           if (!current()) return;
+          if (held) { held.close(); held = null; }
+          const urls = anon ? [] : keptOf(ROOM);
+          if (urls.length) roomKeys(APP_ID, ROOM).then(keys => {
+          if (!current() || held) return;
           let waiting = []; // events whose writer's binding has not come yet
           const mine = held = hold(urls, keys, async evs => {
             const all = [...waiting, ...evs].map(ev => (ev.kind === KIND.bind ? { bind: ev } : { ev }));
@@ -2068,7 +2092,9 @@
             waiting = all.filter(x => x.ev && !binds.has(x.ev.pubkey)).map(x => x.ev).slice(-500);
             take(all.filter(x => x.ev && binds.has(x.ev.pubkey)));
           }, { onState: () => { if (held === mine && mine.ready()) mine.put(heldEvents([...nodes.values()])); } });
-        }, () => {});
+          }, () => {});
+        };
+        rehold();
 
         // Whoever is here hands the newcomer everything they hold; the union is the tree.
         r.onPeerJoin(({ peerId }) => {
@@ -3719,10 +3745,31 @@
     $('appendBtn').addEventListener('click', reply);
     $('summonBtn').addEventListener('click', () => summon(head));
 
+    // The choice of where a new dialogue is kept, under the box of one not yet begun.
+    function drawKeep() {
+      const sel = $('keepSel'), mine = relayList(settings.relays), now = keptOf(ROOM);
+      const names = mine.map(u => u.replace(/^wss?:\/\//, '').replace(/\/$/, '')).join(', ');
+      sel.replaceChildren(
+        new Option('Kept only by those in it', 'none'),
+        new Option(mine.length ? `Kept on ${names}, encrypted` : 'Kept on a relay… (name one in settings)', 'mine'));
+      sel.options[1].disabled = !mine.length;
+      sel.value = now.length ? 'mine' : 'none';
+    }
+    $('keepSel').addEventListener('change', () => {
+      settings.keep = $('keepSel').value;
+      store.set('dialogue:settings', settings);
+      keep(ROOM, settings.keep === 'mine' ? relayList(settings.relays) : []);
+      rehold();
+      $('replyInput').focus();
+    });
+    $('keepSel').addEventListener('pointerdown', () => { const v = $('keepSel').value; drawKeep(); $('keepSel').value = v; }); // (my relays may have changed in settings since)
+    // (a dialogue not yet begun takes the choice I made last)
+    const keepFresh = () => { if (HOME && !nodes.size) { keep(ROOM, settings.keep === 'mine' ? relayList(settings.relays) : []); rehold(); } drawKeep(); };
+
     $('copyBtn').addEventListener('click', async () => {
       const btn = $('copyBtn');
       try {
-        await navigator.clipboard.writeText(addressOf(me)); // an invitation to where I am
+        await navigator.clipboard.writeText(withKept(addressOf(me))); // an invitation to where I am, and to where the room is kept
         btn.textContent = 'copied';
       } catch {
         btn.textContent = 'copy the address bar';
@@ -3831,6 +3878,7 @@
       const old = room;
       room = presence = sendNodes = sendDraftTo = sendCursor = null;
       if (held) { held.close(); held = null; }
+      rehold = () => {};
       clearCursors();
       netState = 'connecting';
       const oldRealm = realm;
@@ -3856,6 +3904,7 @@
       refreshSide();
       toLatest();
       input.focus({ preventScroll: true });
+      keepFresh();
       connect();
     }
     // Links to dialogues on this page open in place; a modified click still does what the browser does.
@@ -3930,6 +3979,7 @@
     render();
     toLatest();
     $('replyInput').focus({ preventScroll: true }); // ready to write on opening
+    keepFresh();
     connect();
 
     // Hot reloading, when served from this machine by serve.mjs: the page loads itself again
