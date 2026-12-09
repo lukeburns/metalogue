@@ -604,6 +604,8 @@
     .file-foot { display: flex; gap: 1rem; font-size: 0.78rem; }
     article.node.write-folded { display: none; }
     .file-foot:empty { display: none; }
+    details.steps { font: 0.72rem/1.5 ui-monospace, Menlo, monospace; color: var(--muted); margin-bottom: 0.3rem; }
+    details.steps summary { cursor: pointer; font-family: inherit; }
     .stage-wire { flex: 0 0 32%; overflow: auto; border-top: 1px solid var(--muted); padding: 0.4rem 0.8rem; font: 0.72rem/1.5 ui-monospace, Menlo, monospace; }
     .stage-wire[hidden] { display: none; }
     .wire-head { display: flex; gap: 0.7rem; align-items: baseline; font-family: inherit; color: var(--muted); position: sticky; top: -0.4rem; background: var(--bg, Canvas); padding-bottom: 0.2rem; }
@@ -1221,6 +1223,8 @@
     store.set('dialogue:localId', me);
 
     const pending = new Map(); // parentId -> number of AI replies in flight (mine)
+    const stepsOpen = new Set();
+    const stepsOf = new Map(); // a reply of my AI's -> the steps it took to it
     const halts = new Set(); // one for each of them: the way to stop it
     let following = null; // userId of someone whose steps carry me with them
     let notice = '';
@@ -2127,6 +2131,13 @@
         // (a write: not read as text here; its files open beside the dialogue, as they stood once it was made)
         writeCard(div, filesIn(version.content), place);
       } else {
+        if (stepsOf.has(place)) {
+          const d = el('details', 'steps'), list = stepsOf.get(place);
+          d.append(el('summary', '', `${list.length} step${list.length === 1 ? '' : 's'}`), ...list.map(t => el('div', '', '· ' + t)));
+          d.open = stepsOpen.has(place);
+          d.addEventListener('toggle', () => { d.open ? stepsOpen.add(place) : stepsOpen.delete(place); });
+          div.append(d);
+        }
         div.append(quoted(version.content, version.quotes));
       }
       return div;
@@ -2996,7 +3007,7 @@
             // (nor is "done" an answer while the page it wrote is still broken: it is told what is still wrong, and goes on)
             nudges++; did.push('said it was done; the page still has problems'); text = '';
             back = 'Your turn has not ended: the page still has problems.\n' + owing;
-          } else if (!wrote && !nudges && /\b(i have|i've) (now |just |already )?(created|updated|added|written|made|changed|fixed|modified|built)\b/i.test(text)) {
+          } else if (!wrote && !nudges && /\bi( have|'ve)? (now |just |already |also |successfully )?(created|updated|added|wrote|written|made|changed|fixed|modified|built|replaced|removed|renamed|set|implemented|edited|substituted)\b/i.test(text)) {
             // (nor a claim to have done what was not done)
             nudges++; did.push('said it had; it had not'); text = '';
             back = 'That is not so: you have written nothing this turn. The files are: ' + listing() + '. Do it now with a write, then say what you did.';
@@ -3027,13 +3038,14 @@
           try {
             const r = await runCommand(step.cmd || '', grant), t = (r.said + r.errs).trim();
             back = (t ? (t.length > 2000 ? t.slice(0, 2000) + '\n… (cut: ask for less, with head or grep)' : t) : r.code ? '(nothing, and it ended with ' + r.code + ')' : '(done, with nothing to show)');
+            did[did.length - 1] += ' → ' + clip(back, 90);
           } catch (e) { back = 'Error: ' + e.message + '. A command is a program and what it works on, such as: grep -n click script.js'; }
           if (log.length > before) back += '\n' + await changedNow();
         } else back = 'Error: do must be say, read, write or run.';
         messages.push({ role: 'user', content: back });
       }
       unhear();
-      return { text, wrote, lost: wrote && !filesNow().has('index.html') };
+      return { text, wrote, did, lost: wrote && !filesNow().has('index.html') };
     }
     // A running page is a process (in @spoon/ix's sense), and a real one: it runs sealed in its
     // frame, and the one thing that crosses into it is a message port carrying what the kernel
@@ -3239,6 +3251,7 @@
         else if (text && from) reply = append(from.parent, text.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {});
         else if (text) reply = append(parentId, text.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
         else if (!acted?.wrote && !notice && !halt.signal.aborted) notice = 'your ai returned nothing';
+        if (reply && acted?.did?.length) stepsOf.set(reply.id, acted.did); // (what it did on the way, kept beside its answer in this browser until the page is loaded again)
       } catch (err) {
         if (mine !== gen) { halts.delete(halt); return; }
         notice = halt.signal.aborted ? '' : `your ai: ${err.message}`.slice(0, 160);
