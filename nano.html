@@ -141,42 +141,57 @@
   $('hand').onclick = () => { const w = begin(); if (w === null) return; $('to').value = w; $('to').focus(); say('Change the lines below, then keep.'); pick.by = 'hand'; };
 
   const LM = globalThis.LanguageModel || globalThis.ai?.languageModel;
+  const OUT = [{ type: 'text', languages: ['en'] }]; // (Chrome warns on every call that names no output language)
+  const NOMODEL = 'This browser offers no built-in model to a page. In Chrome: enable chrome://flags/#optimization-guide-on-device-model (Enabled BypassPerfRequirement) and chrome://flags/#prompt-api-for-gemini-nano, then relaunch; from Chrome 154 the one flag is chrome://flags/#prompt-api.';
+  let writing = null; // the AbortController of an answer being written
   const SYSTEM = 'You edit source code. You are given an excerpt of a file and a request. Reply with the whole excerpt rewritten to satisfy the request, and nothing else: no explanation, no code fences, no comments about what you did. Keep everything the request does not ask to change exactly as it is, including indentation.';
   async function model() {
     if (!LM) return 'none';
-    try { return LM.availability ? await LM.availability() : (await LM.capabilities()).available; } catch { return 'none'; }
+    try { return LM.availability ? await LM.availability({ expectedOutputs: OUT }) : (await LM.capabilities()).available; } catch { return 'none'; }
   }
   $('nano').onclick = async () => {
     const words = begin();
     if (words === null) return;
     if (!$('ask').value.trim()) { say('Say what should be different.'); return; }
-    if (!LM) { say('This browser offers no built-in model to a page. In Chrome: chrome://flags/#prompt-api-for-gemini-nano, then relaunch.'); return; }
+    if (writing) { writing.abort(); return; } // (the same button stops an answer being written)
+    if (!LM) { say(NOMODEL); return; }
     pick.by = 'model'; pick.ask = $('ask').value.trim();
-    $('nano').disabled = true; $('to').value = '';
-    let session;
+    $('to').value = '';
+    writing = new AbortController();
+    $('nano').textContent = 'stop';
+    let session, out = '';
     try {
-      say('Starting the model…');
-      const first = { initialPrompts: [{ role: 'system', content: SYSTEM }] };
-      const watch = { monitor(m) { m.addEventListener('downloadprogress', e => say('Fetching the model: ' + Math.round(e.loaded * 100) + '%')); } };
-      try { session = await LM.create({ ...first, ...watch, expectedOutputs: [{ type: 'text', languages: ['en'] }] }); }
-      catch { session = await LM.create({ ...first, ...watch }); }
+      const ready = ['available', 'readily'].includes(await model());
+      say(ready ? 'Starting the model…' : 'Fetching the model, once, about 4 GB…');
+      // (create() can wait for ever on a download that never starts: offline, or put off on battery)
+      let last = Date.now();
+      const stall = !ready && setInterval(() => { if (Date.now() - last > 30000) writing?.abort(); }, 1000);
+      const first = { initialPrompts: [{ role: 'system', content: SYSTEM }], signal: writing.signal,
+        monitor(m) { m.addEventListener('downloadprogress', e => { last = Date.now(); if (!ready) say('Fetching the model: ' + Math.round(e.loaded * 100) + '%'); }); } };
+      try { session = await LM.create({ ...first, expectedOutputs: OUT }); }
+      catch (e) { if (e?.name === 'AbortError') throw e; session = await LM.create(first); }
+      finally { clearInterval(stall); }
       const prompt = 'Request: ' + pick.ask + '\n\nExcerpt:\n' + words;
-      const room = session.inputQuota ?? session.maxTokens, need = session.measureInputUsage ? await session.measureInputUsage(prompt).catch(() => null) : null;
-      if (room && need && need * 2 > room) say('This is a lot for the model: ' + need + ' of ' + room + ' tokens going in, and it has to write as much back. Fewer lines will go better.');
+      // (what goes in and what is written share one window, and the answer is as long as the excerpt)
+      const room = session.contextWindow ?? session.inputQuota ?? session.maxTokens;
+      const need = session.measureContextUsage ? await session.measureContextUsage(prompt).catch(() => null) : session.measureInputUsage ? await session.measureInputUsage(prompt).catch(() => null) : null;
+      if (room && need && need * 2.2 > room) say('This is a lot for the model: ' + need + ' tokens going in, as many to write back, and ' + room + ' for both. Fewer lines will go better.');
       else say('Writing…');
-      let out = '';
-      for await (const chunk of session.promptStreaming(prompt)) {
-        out = out && chunk.startsWith(out) ? chunk : out + chunk; // (older builds send the whole text so far each time)
+      for await (const chunk of session.promptStreaming(prompt, { signal: writing.signal })) {
+        out += chunk;
         $('to').value = out;
       }
       const fenced = out.trim().match(/^```[\w-]*\n([\s\S]*?)\n?```$/);
       $('to').value = fenced ? fenced[1] : out.replace(/\n+$/, '');
       say('Read it before keeping it: a small model often drops indentation or a line it was not asked to touch. It is yours to correct.');
     } catch (e) {
-      say('The model did not answer: ' + (e?.message || e));
+      say(e?.name === 'AbortError' ? (out ? 'Stopped. What it had written is below.' : 'Stopped.')
+        : e?.name === 'QuotaExceededError' ? 'Too many lines for the model: what goes in and what it writes back must fit one small window. Select fewer.'
+        : 'The model did not answer: ' + (e?.message || e));
     } finally {
       try { session?.destroy(); } catch {}
-      $('nano').disabled = false;
+      writing = null;
+      $('nano').textContent = 'ask the model';
     }
   };
   function done() { pick = null; $('to').value = ''; $('keep').disabled = $('drop').disabled = true; }
