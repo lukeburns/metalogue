@@ -2270,6 +2270,17 @@
     }
 
     function hearDraft(data, userId) {
+      // (what their AI is writing or doing, so far: drawn where the sign that it is at work would be)
+      if (data && typeof data === 'object' && data.ai === true) {
+        if (typeof data.v !== 'string' || data.v.length > 4000) return;
+        if (!data.v) { if (aiDrafts.delete(userId)) render(); return; }
+        let d = aiDrafts.get(userId);
+        const fresh = !d;
+        if (fresh) { d = { el: el('div', 'draft'), caret: el('span', 'caret') }; aiDrafts.set(userId, d); }
+        drawWriting(d.el, d.caret, { v: data.v, s: data.v.length, e: data.v.length, dir: 'none' });
+        if (fresh) render();
+        return;
+      }
       if (!data || typeof data !== 'object' || typeof data.v !== 'string' || data.v.length > 40_000) return;
       const had = drafts.get(userId);
       if (!data.v) {
@@ -2289,6 +2300,7 @@
     function forgetDrafts() {
       const here = new Set(others().map(p => p.id));
       for (const id of [...drafts.keys()]) if (!here.has(id)) drafts.delete(id);
+      for (const id of [...aiDrafts.keys()]) if (!here.has(id)) aiDrafts.delete(id);
     }
 
     // The message a person is at: the one they are reading, else where they stand.
@@ -2702,8 +2714,23 @@
     const inView = k => nodes.has(k) && (tailOf(k) === head || (!!slot && nodes.has(slot.from) && upOf(slot.from) === k));
     // It is drawn as anyone's writing is: the words so far with a caret after them, under its mark.
     let aiDraft = null; // { el, caret }
+    const aiDrafts = new Map(); // userId -> { el, caret }: what someone else's AI is writing, as last heard
+    // Those on the line with me see it too, as they see my own writing: sent to them alone, a few
+    // times a second, and an empty word when it is done. (Only if I share my writing at all.)
+    const aiTold = new Map(); // parentId -> a send that is waiting
+    function shareWriting(parentId) {
+      if (!sendDraftTo || !settings.live || aiTold.has(parentId)) return;
+      aiTold.set(parentId, setTimeout(() => {
+        aiTold.delete(parentId);
+        if (!sendDraftTo) return;
+        const v = (writingNow.get(parentId) || '').slice(-4000), line = nodes.has(parentId) ? tailOf(parentId) : null;
+        const to = others().filter(p => !v || (p.head && nodes.has(p.head) && tailOf(p.head) === line)).map(p => p.id);
+        if (to.length) sendDraftTo({ ai: true, under: parentId, v }, { target: to }).catch(() => {});
+      }, 150));
+    }
     function showWriting(parentId, text) {
       writingNow.set(parentId, text);
+      shareWriting(parentId);
       if (!inView(parentId)) return;
       if (!aiDraft) {
         aiDraft = { el: el('div', 'draft'), caret: el('span', 'caret') };
@@ -3007,8 +3034,8 @@
           under = reply.id; staged = true; stageV = null;
           render();
         };
-        const acted = settings.kind === 'nano' ? await act(parentId, show, commit, halt.signal).finally(() => writingNow.delete(parentId)) : null;
-        const text = acted ? acted.text : await complete(buildMessages(parentId), show, settings.system, { signal: halt.signal }).finally(() => writingNow.delete(parentId));
+        const acted = settings.kind === 'nano' ? await act(parentId, show, commit, halt.signal).finally(() => { writingNow.delete(parentId); shareWriting(parentId); }) : null;
+        const text = acted ? acted.text : await complete(buildMessages(parentId), show, settings.system, { signal: halt.signal }).finally(() => { writingNow.delete(parentId); shareWriting(parentId); });
         if (mine !== gen) {
           // I opened another dialogue while it was writing. The reply is put with the one it
           // answers, in what this browser holds of it, and goes out to others when I return.
@@ -4220,6 +4247,12 @@
       const composer = (who, mine) => {
         // (once my own has words to show, they are shown as writing; until then, and for anyone else's, the sign that one is at work)
         if (mine && aiDraft && [...writingNow].some(([k, v]) => v && inView(k))) { horizon.append(aiDraft.el); return; }
+        const theirs = !mine && aiDrafts.get(who.id);
+        if (theirs) {
+          if (!theirs.el.querySelector('.marks')) { const m = el('span', 'marks'); m.append(dot({ id: who.id, ai: true, of: who.ai ? who.of : who.id })); theirs.el.prepend(m); }
+          horizon.append(theirs.el);
+          return;
+        }
         const row = el('div', 'pending', '···');
         const d = dot({ id: who.id, ai: true, of: who.ai ? who.of : who.id });
         if (mine) d.style.setProperty('--c', 'var(--now)');
