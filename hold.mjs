@@ -1,58 +1,58 @@
 // Holding. A room kept on Nostr relays, so that it is there when none of its people are.
 //
-// A relay is given nothing it can read. From the room's address comes a secret; from the
-// secret, a key the room's events are encrypted under and a topic a relay can index. Each
-// event of the room (a message, a mark, a binding: see event.mjs) is encrypted and put
-// inside an outer event that is signed by a key made for that one event alone. So a relay
-// holding a room sees a topic it cannot turn back into an address, how many events there
-// are, how large, and roughly when; not the words, not who wrote them, not that two events
-// have the same writer. Whoever has the address can read the room, exactly as now.
+// A relay is given nothing it can read. From the room's address comes a key pair: the room's
+// own. Each event of the room (a message, a mark, a binding: see event.mjs) is put on a relay
+// as a gift wrap addressed to the room (NIP-59, kind 1059): encrypted between the room's key
+// and a key made for that one wrap alone (NIP-44), signed by that one-time key, and dated at
+// some moment in the two days before. So a relay holding a room sees a key it cannot turn
+// back into an address, how many events there are and roughly how large; not the words, not
+// who wrote them, not when, not that two events have the same writer. Whoever has the
+// address holds the room's key and can read it, exactly as now.
 //
-// The wrapping is fixed by what is wrapped: the same event always makes the same outer
-// event, so two people putting the same message on a relay put one thing there.
+// (What is wrapped is the signed event itself. The standard also describes a "seal" between
+// the two, which is how an unsigned message is shown to be its writer's; ours are signed.)
 //
-// (The encryption is AES-256-GCM from the platform's own crypto. Nostr's own scheme for
-// this, NIP-44, wants a cipher the browser does not have; it would be a library more.)
+// Relays are asked to keep gift wraps for the one they are addressed to, and may ask who is
+// reading: the room's key answers (NIP-42).
 //
 // Shared by the page and anything else that keeps a room. How a message was typed (its
 // trace) is not sent to relays: it is large, and stays between peers.
 
 import { sha256, isEvent, idOf, bare, E } from './event.mjs';
+import { conversationKey, encrypt, decrypt } from './nip44.mjs';
 
-export const KIND_HELD = 4750;
-const te = new TextEncoder(), td = new TextDecoder();
+export const KIND_WRAP = 1059, KIND_AUTH = 22242;
+const te = new TextEncoder();
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-const cat = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
-const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
-const unb64 = str => Uint8Array.from(atob(str), c => c.charCodeAt(0));
 
-// What a room's address gives: the topic relays know it by, and the means to seal and open.
+// What a room's address gives: its key (the public half is what relays know it by), and the means to seal and open.
 export async function roomKeys(appId, room) {
-  const base = sha256(te.encode(`metalogue/hold:${appId}:${room}`));
-  const part = (label, ...more) => sha256(cat(base, te.encode(label), ...more));
-  const key = await crypto.subtle.importKey('raw', part('key'), 'AES-GCM', false, ['encrypt', 'decrypt']);
-  const topic = hex(part('topic'));
+  const secret = hex(sha256(te.encode(`metalogue/hold:${appId}:${room}`))), pubkey = E.pubkeyOf(secret);
 
-  // An event of the room, as the outer event a relay is given.
+  // An event of the room, as the gift wrap a relay is given.
   const seal = async inner => {
-    const plain = te.encode(JSON.stringify(bare(inner))), mark = te.encode(inner.id + inner.sig);
-    const iv = part('iv', mark).slice(0, 12), secret = hex(part('wrap', mark));
-    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain));
-    const outer = { pubkey: E.pubkeyOf(secret), created_at: inner.created_at, kind: KIND_HELD, tags: [['x', topic]], content: b64(cat(iv, sealed)) };
+    const once = E.newKey();
+    const outer = { pubkey: E.pubkeyOf(once), created_at: Math.floor(Date.now() / 1000 - Math.random() * 172800), kind: KIND_WRAP, tags: [['p', pubkey]],
+      content: encrypt(JSON.stringify(bare(inner)), conversationKey(once, pubkey)) };
     outer.id = idOf(outer);
-    return E.sign(outer, secret);
+    return E.sign(outer, once);
   };
   // ...and back: the event inside, or null if this is not of the room. (That it opens at all
   // shows it was sealed by someone with the address; who wrote it is for the event inside to show.)
   const open = async outer => {
     try {
-      if (!isEvent(outer) || outer.kind !== KIND_HELD || !outer.tags.some(t => t[0] === 'x' && t[1] === topic)) return null;
-      const raw = unb64(outer.content);
-      const inner = JSON.parse(td.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, key, raw.slice(12))));
+      if (!isEvent(outer) || outer.kind !== KIND_WRAP || !outer.tags.some(t => t[0] === 'p' && t[1] === pubkey) || await E.verify(outer) !== 'ok') return null;
+      const inner = JSON.parse(decrypt(outer.content, conversationKey(secret, outer.pubkey)));
       return isEvent(inner) ? bare(inner) : null;
     } catch { return null; }
   };
-  return { topic, seal, open };
+  // The room's answer to a relay that asks who is reading.
+  const auth = async (url, challenge) => {
+    const ev = { pubkey, created_at: Math.floor(Date.now() / 1000), kind: KIND_AUTH, tags: [['relay', url], ['challenge', challenge]], content: '' };
+    ev.id = idOf(ev);
+    return E.sign(ev, secret);
+  };
+  return { pubkey, seal, open, auth };
 }
 
 // Keep a room on these relays. `onEvents(list)` is given the room's events as they come
@@ -81,7 +81,8 @@ export function hold(urls, keys, onEvents, { Socket = globalThis.WebSocket, onSt
       r.ready = false;
       let batch = [], timer = null, stored = true;
       const give = () => { timer = null; const list = batch; batch = []; if (list.length && !closed) onEvents(list); };
-      ws.onopen = () => { r.wait = 1000; ws.send(JSON.stringify(['REQ', 'room', { kinds: [KIND_HELD], '#x': [keys.topic] }])); };
+      const ask = () => ws.send(JSON.stringify(['REQ', 'room', { kinds: [KIND_WRAP], '#p': [keys.pubkey] }]));
+      ws.onopen = () => { r.wait = 1000; ask(); };
       ws.onmessage = async msg => {
         let m;
         try { m = JSON.parse(msg.data); } catch { return; }
@@ -92,6 +93,12 @@ export function hold(urls, keys, onEvents, { Socket = globalThis.WebSocket, onSt
           r.has.add(inner.id);
           batch.push(inner);
           if (!stored && !timer) timer = setTimeout(give, 40);
+        } else if (m[0] === 'AUTH' && typeof m[1] === 'string') {
+          // (the relay asks who is reading: the room answers, and asks again for what is held)
+          try { ws.send(JSON.stringify(['AUTH', await keys.auth(url, m[1])])); stored = true; ask(); } catch {}
+        } else if (m[0] === 'OK' && m[2] === false && typeof m[3] === 'string' && m[3].startsWith('auth-required')) {
+          r.has.clear(); // (what I put before answering was not taken: it is put again)
+          onState();
         } else if (m[0] === 'EOSE' && m[1] === 'room') {
           // (what was being opened when this came is given a moment to finish)
           setTimeout(() => { stored = false; give(); r.ready = true; onState(); flush(); }, 60);

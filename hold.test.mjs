@@ -1,7 +1,7 @@
 // Run with: node --test hold.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roomKeys, KIND_HELD } from './hold.mjs';
+import { roomKeys, KIND_WRAP } from './hold.mjs';
 import { eventOf, E } from './event.mjs';
 
 const make = async (text, secret = E.newKey()) => E.sign(eventOf({ id: 'x', parent: null, content: text, author: 'AAAAAAAAAAAAAAAAAAAAAA', t: 1796780000123, saw: [] }, E.pubkeyOf(secret)), secret);
@@ -10,7 +10,8 @@ test('an event sealed for a room opens to itself, and is a valid event a relay w
   const k = await roomKeys('app', 'room-one'), inner = await make('the words');
   const outer = await k.seal(inner);
   assert.equal(await E.verify(outer), 'ok');
-  assert.equal(outer.kind, KIND_HELD);
+  assert.equal(outer.kind, KIND_WRAP);
+  assert.deepEqual(outer.tags, [['p', k.pubkey]]);
   assert.deepEqual(await k.open(outer), inner);
 });
 
@@ -22,15 +23,24 @@ test('what a relay is given shows neither the words, the writer, nor the address
   assert.notEqual(a.pubkey, b.pubkey); // (two events of one writer are not linked)
 });
 
-test('the same event is always the same thing on a relay', async () => {
-  const k = await roomKeys('app', 'room-one'), inner = await make('once');
-  assert.equal((await k.seal(inner)).id, (await k.seal(inner)).id);
+test('each wrap is under a key and a time of its own, in the two days before', async () => {
+  const k = await roomKeys('app', 'room-one'), inner = await make('once'), a = await k.seal(inner), b = await k.seal(inner), now = Date.now() / 1000;
+  assert.notEqual(a.pubkey, b.pubkey);
+  assert.notEqual(a.content, b.content);
+  for (const w of [a, b]) assert.ok(w.created_at <= now && w.created_at >= now - 172801);
+  assert.deepEqual(await k.open(a), await k.open(b));
+});
+
+test('the room can answer a relay that asks who is reading', async () => {
+  const k = await roomKeys('app', 'room-one'), ev = await k.auth('wss://relay.example', 'abc');
+  assert.equal(await E.verify(ev), 'ok');
+  assert.equal(ev.pubkey, k.pubkey);
+  assert.deepEqual(ev.tags, [['relay', 'wss://relay.example'], ['challenge', 'abc']]);
 });
 
 test('another room cannot open it, and a changed one does not open', async () => {
   const k = await roomKeys('app', 'room-one'), other = await roomKeys('app', 'room-two'), outer = await k.seal(await make('private'));
   assert.equal(await other.open(outer), null);
-  assert.equal(await other.open({ ...outer, tags: [['x', other.topic]] }), null);
-  const c = outer.content;
-  assert.equal(await k.open({ ...outer, content: c.slice(0, 30) + (c[30] === 'A' ? 'B' : 'A') + c.slice(31) }), null);
+  assert.equal(await other.open({ ...outer, tags: [['p', other.pubkey]] }), null);
+  assert.equal(await k.open({ ...outer, content: outer.content.slice(0, 60) + (outer.content[60] === 'A' ? 'B' : 'A') + outer.content.slice(61) }), null);
 });
