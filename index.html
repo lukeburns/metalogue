@@ -2708,7 +2708,7 @@
       const safe = body => body.replace(/<\/(script|style)/gi, '<\\/$1');
       return (files.get('index.html') || '')
         .replace(/<link\b[^>]*\bhref=["']?\.?\/?([\w.-]+)["']?[^>]*>/gi, (all, name) => files.has(name) ? '<style>\n' + safe(files.get(name)) + '\n</style>' : all)
-        .replace(/<script\b[^>]*\bsrc=["']?\.?\/?([\w.-]+)["']?[^>]*>\s*<\/script>/gi, (all, name) => files.has(name) ? '<script>\n' + safe(files.get(name)) + '\n<\/script>' : all)
+        .replace(/<script\b[^>]*\bsrc=["']?\.?\/?([\w.-]+)["']?[^>]*>(\s*<\/script>)?/gi, (all, name) => files.has(name) ? '<script>\n' + safe(files.get(name)) + '\n<\/script>' : all) // (a script tag left open is closed: a small model forgets)
         .replace(/^(\s*<!doctype[^>]*>)?/i, m => (m || '') + first);
     }
     const served = text => servedFiles(filesIn(text));
@@ -2738,7 +2738,14 @@
     // filesystem and nothing else): it runs the page from the files it is granted, writes what it
     // saw to its output, and exits 0 if nothing went wrong.
     const checker = async io => {
-      const r = await runPage(new Map(io.fs.readDir('/').map(name => [name, io.fs.readFile(name)])));
+      const files = new Map(io.fs.readDir('/').map(name => [name, io.fs.readFile(name)]));
+      const r = await runPage(files), index = files.get('index.html') || '';
+      // (two things a browser lets pass in silence are read off the file itself: a file named and not there, and a script tag never closed)
+      for (const m of index.matchAll(/<(?:link|script|img)\b[^>]*\b(?:href|src)=["']?\.?\/?([\w-]+\.\w+)["'\s>]/gi)) {
+        const e = 'index.html names a file that does not exist: ' + m[1];
+        if (!files.has(m[1]) && !r.errors.includes(e)) r.errors.push(e);
+      }
+      if ((index.match(/<script\b/gi) || []).length > (index.match(/<\/script>/gi) || []).length) r.errors.push('a <script> tag in index.html is never closed: put <\/script> after it');
       const seen = (r.text ? `It shows: "${r.text}".` : 'It shows no text.') + ` ${r.elements} elements` + (r.controls ? `, ${r.controls} of them to press or fill` : '') + (r.animations ? `, ${r.animations} animation${r.animations === 1 ? '' : 's'} running` : '') + '.';
       io.stdout.write(r.errors.length ? `Ran the page: ${r.errors.length} problem${r.errors.length === 1 ? '' : 's'}.\n` + r.errors.slice(0, 5).map(e => '- ' + e).join('\n') + '\n' + seen : 'Ran the page: no errors. ' + seen);
       return r.errors.length ? 1 : 0;
@@ -2806,7 +2813,7 @@
         + '\n\n' + (place ? `The page on this line is [${place.slice(0, 6)}], with files: ${listing()}. Writing a file changes it.` : 'There is no page on this line yet. Writing a file starts one.')
         + '\n\nAnswer the last message.' }];
       const did = [];
-      let wrote = false, nudged = false, text = '';
+      let wrote = false, nudges = 0, owing = '', text = '';
       for (let i = 0; i < 8; i++) {
         let raw;
         try { raw = await complete(messages, t => onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n')), ACT_SYSTEM, { constraint: STEP, whole: true }); }
@@ -2818,8 +2825,12 @@
         else if (step.do === 'say') {
           text = typeof step.text === 'string' ? step.text.trim() : '';
           // (A promise is not an answer. Said before anything was done, once, it is handed back: do it, then say.)
-          if (!wrote && !nudged && /\b(i will|i'll|i can|i am going to|i'm going to|let me|going to)\b/i.test(text)) {
-            nudged = true; did.push('said it would; asked to do it'); text = '';
+          if (owing && nudges < 2) {
+            // (nor is "done" an answer while the page it wrote is still broken: it is told what is still wrong, and goes on)
+            nudges++; did.push('said it was done; the page still has problems'); text = '';
+            back = 'Your turn has not ended: the page still has problems.\n' + owing;
+          } else if (!wrote && !nudges && /\b(i will|i'll|i can|i am going to|i'm going to|let me|going to)\b/i.test(text)) {
+            nudges++; did.push('said it would; asked to do it'); text = '';
             back = 'Your turn has not ended, and nothing has been changed yet: you only said what you would do. If something was to be built or changed, do it now: reply with a read or a write, and say only after writing. If nothing was to be changed, say your answer again.';
           } else break;
         }
@@ -2841,7 +2852,12 @@
               onShow([...did.map(d => '· ' + d), 'running it…'].join('\n'));
               const check = await runCheck(grant);
               did.push(check.ok ? 'ran it: no errors' : 'ran it: found problems');
-              back += '\n' + check.said + '\n' + (check.ok ? 'If the page now does what was asked, say in one sentence what you did. Otherwise write again.' : 'Fix this by writing the file again.');
+              // (a file that is named and not there yet is not a mistake to undo: it is the next thing to write)
+              const missing = [...new Set([...check.said.matchAll(/does not exist: ([\w.-]+)/g)].map(m => m[1]))].filter(n => NAME.test(n));
+              const other = (check.said.match(/^- /gm) || []).length > missing.length;
+              const next = check.ok ? '' : (missing.length ? 'Do not rewrite index.html for that: write ' + missing.map(n => 'the file ' + n).join(', then ') + ' now, with {"do":"write","path":"' + missing[0] + '","content":"..."}.' : '') + (other ? (missing.length ? ' Then fix' : 'Fix') + ' the other problem by writing index.html again, whole, with that put right.' : '');
+              owing = check.ok ? '' : check.said + '\n' + next;
+              back += '\n' + check.said + '\n' + (check.ok ? 'If the page now does what was asked, say in one sentence what you did. Otherwise write again.' : next);
             } else back += ' There is no index.html yet, so there is no page to run. Write index.html.';
           }
         } else back = 'Error: do must be say, read or write.';
