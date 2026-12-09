@@ -595,6 +595,8 @@
       animation: breathe 1.6s ease-in-out infinite;
     }
     .pending > .dot { vertical-align: middle; margin-right: 0.6rem; }
+    .pending .live { white-space: pre-wrap; letter-spacing: normal; }
+    .pending .live:not(:empty) + .dots { margin-left: 0.3rem; }
     @keyframes breathe { 50% { opacity: 0.35; } }
 
     /* ==================== THE INPUT ==================== */
@@ -2565,7 +2567,7 @@
     // The browser's own model. Everything, what goes in and what it writes, shares one small
     // window (some 9000 tokens), so a long line of conversation is given from as far back as
     // fits with room left to answer: the oldest messages are the ones left out.
-    async function completeBuiltIn(messages) {
+    async function completeBuiltIn(messages, onText) {
       const LM = builtIn();
       if (!LM) throw new Error('this browser offers no built-in model to a page');
       const out = [{ type: 'text', languages: ['en'] }];
@@ -2581,7 +2583,12 @@
           const measure = session.measureContextUsage || session.measureInputUsage;
           const need = measure ? await measure.call(session, last.content).catch(() => 0) : 0;
           if (room && (used + need) > room * 0.7) full = true;
-          else return (await session.prompt(last.content)).trim();
+          else {
+            // (written out as it comes, so it can be watched)
+            let text = '';
+            for await (const chunk of session.promptStreaming(last.content)) { text += chunk; onText?.(text); }
+            return text.trim();
+          }
         } catch (e) {
           if (e?.name !== 'QuotaExceededError') throw e;
           full = true;
@@ -2594,8 +2601,8 @@
       }
     }
 
-    async function complete(messages) {
-      if (settings.kind === 'nano') return completeBuiltIn(messages);
+    async function complete(messages, onText) {
+      if (settings.kind === 'nano') return completeBuiltIn(messages, onText);
       if (settings.kind === 'anthropic') {
         const res = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
@@ -2628,6 +2635,15 @@
       return (body.choices?.[0]?.message?.content || '').trim();
     }
 
+    // What my AI has written so far of a reply it is still writing, by the message it answers
+    // (only a model that writes as it goes fills this: the browser's own).
+    const writingNow = new Map();
+    function showWriting(parentId, text) {
+      writingNow.set(parentId, text);
+      const live = document.querySelector('#horizon .pending.mine .live');
+      if (!live) { render(); return; }
+      if (nodes.has(parentId) && tailOf(parentId) === head) live.textContent = text;
+    }
     async function summon(parentId) {
       if (!aiReady() || !nodes.has(parentId)) return;
       pending.set(parentId, (pending.get(parentId) || 0) + 1);
@@ -2638,7 +2654,7 @@
       const mine = gen, key = TREE_KEY;
       try {
         // The whole reply lands at once, as a single immutable node, like anyone else's.
-        const text = await complete(buildMessages(parentId));
+        const text = await complete(buildMessages(parentId), t => { if (mine === gen) showWriting(parentId, t); }).finally(() => writingNow.delete(parentId));
         if (mine !== gen) {
           // I opened another dialogue while it was writing. The reply is put with the one it
           // answers, in what this browser holds of it, and goes out to others when I return.
@@ -3816,7 +3832,9 @@
       });
       // An AI at work on a reply here: someone else's, then mine. Drawn as its diamond, breathing.
       const composer = (who, mine) => {
-        const row = el('div', 'pending', '···');
+        const so = mine ? [...writingNow].find(([k]) => nodes.has(k) && tailOf(k) === head)?.[1] : '';
+        const row = el('div', 'pending' + (mine ? ' mine' : ''));
+        row.append(el('span', 'live', so || ''), el('span', 'dots', '···'));
         const d = dot({ id: who.id, ai: true, of: who.ai ? who.of : who.id });
         if (mine) d.style.setProperty('--c', 'var(--now)');
         row.prepend(d);
