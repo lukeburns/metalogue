@@ -117,6 +117,8 @@
     .map g.gone .pt.here { fill: var(--bg); stroke: var(--now); stroke-width: 1.6; opacity: 1; }
     .map .edge.gone { opacity: 0.22; stroke-dasharray: 1 2; }
     .map .edge.join { opacity: 0.55; }
+    ::highlight(held) { background-color: color-mix(in srgb, var(--now) 30%, transparent); }
+    .ask-with { font-size: 0.75rem; color: var(--muted); padding: 0.35rem 0.8rem 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .map g.joining .halo { fill: var(--now); opacity: 0.35; }
     .meet { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; align-items: baseline; font-size: 0.78rem; color: var(--muted); margin: 0.9rem 0 0.2rem; }
     .meet .link-btn.now { color: var(--ink); text-decoration: none; cursor: default; }
@@ -793,6 +795,7 @@
 
   <div id="asker" class="finder" hidden>
     <input id="askInput" type="text" placeholder="Dispatch to your assistant: find a branch, tidy something…" autocomplete="off" spellcheck="false" />
+    <div id="askWith" class="ask-with" hidden></div>
     <div id="askLog" class="ask-log"></div>
   </div>
 
@@ -2833,6 +2836,13 @@
       if (finding) shutFind();
       // (what I have selected goes with the request: the run of messages, and any words marked in one)
       askWith = { run: anchor !== null ? picked() : [], words: selectedIn() };
+      // (the box takes the focus, and with it the page's own selection: the marked words stay painted, and the box says what goes with the request)
+      try { const sel = getSelection(); if (askWith.words && sel.rangeCount && window.Highlight && CSS.highlights) CSS.highlights.set('held', new Highlight(sel.getRangeAt(0).cloneRange())); } catch {}
+      { const w = $('askWith'), parts = [];
+        if (askWith.words) parts.push('“' + (askWith.words.text.length > 90 ? askWith.words.text.slice(0, 90) + '…' : askWith.words.text) + '”');
+        if (askWith.run.length > 1) parts.push(`${askWith.run.length} messages selected`);
+        w.hidden = !parts.length;
+        w.textContent = parts.length ? 'goes with it: ' + parts.join(' · ') : ''; }
       asking = true;
       $('asker').hidden = false;
       placeFloat($('asker'));
@@ -2840,7 +2850,7 @@
       drawHistory();
       $('askInput').focus();
     }
-    function shutAsk() { if (!asking) return; asking = false; $('asker').hidden = true; }
+    function shutAsk() { if (!asking) return; asking = false; $('asker').hidden = true; try { CSS.highlights?.delete('held'); } catch {} }
     async function sendAsk() {
       const words = $('askInput').value.trim(), to = myAssistants();
       if (!words || !to.length || !sendNote || !signer) return;
