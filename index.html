@@ -553,7 +553,9 @@
     .side-forget { position: absolute; top: 0.25rem; right: 0.25rem; width: 1.3rem; height: 1.3rem; border: none; border-radius: 4px; background: var(--bg); color: var(--muted); font-size: 0.85rem; line-height: 1; cursor: pointer; opacity: 0; }
     .side-row:hover .side-forget, .side-forget:focus-visible { opacity: 1; }
     .side-forget:hover { color: var(--ink); }
-    .side-name { right: 1.7rem; font-size: 0.72rem; }
+    .side-forget { display: flex; align-items: center; justify-content: center; padding: 0; background: transparent; }
+    .side-pet { right: 1.65rem; }
+    .side-row:hover .side-item { padding-right: 3.3rem; } /* (the words make room for the two controls) */
     .side-rename { width: 100%; box-sizing: border-box; font: inherit; font-size: 0.85rem; color: var(--ink); background: var(--bg); border: 1px solid var(--muted); border-radius: 6px; padding: 0.4rem 0.6rem; margin: 0.1rem 0; outline: none; }
     .side-item:hover { background-color: var(--hover-bg); color: var(--ink); }
     .side-item.current { background-color: var(--hover-bg); color: var(--ink); }
@@ -4369,7 +4371,8 @@
         });
         forget.title = 'forget this dialogue in this browser';
         forget.setAttribute('aria-label', forget.title);
-        const rename = button('side-forget side-name', '✎', () => renameIn(row, k.room, k.opens));
+        const rename = button('side-forget side-pet', '', () => renameIn(row, k.room, k.opens));
+        rename.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.2 2.3l2.5 2.5L5.6 12.9l-3.3.8.8-3.3z"/><path d="M9.6 3.9l2.5 2.5"/></svg>';
         rename.title = 'name this dialogue: a name of your own, kept in this browser, shown only to you and told only to your assistant · or double-click';
         rename.setAttribute('aria-label', 'name this dialogue');
         a.addEventListener('dblclick', e => { e.preventDefault(); renameIn(row, k.room, k.opens); });
