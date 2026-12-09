@@ -1881,6 +1881,11 @@
       const c = p.at && nodes.has(p.at) && canon(p.at) !== head && lineage(head).some(n => n.id === canon(p.at)) ? canon(p.at) : null;
       const read = c !== cursor;
       if (read) cursor = c;
+      // ...and the files they have open beside it: the same write, the same file, opened and shut as they do
+      if (p.stage) {
+        const [w, tab, src] = p.stage.split('|'), on = w ? writesOn(head).find(n => n.id.startsWith(w))?.id || null : null;
+        if (!staged || stageV !== on || stageTab !== tab || stageSrc !== !!src) { staged = stageLed = true; stageV = on; stageTab = tab || 'index.html'; stageSrc = !!src; moved = true; }
+      } else if (staged && stageLed) { staged = stageLed = false; moved = true; }
       if (moved || read) {
         persist();
         publishPresence();
@@ -2232,7 +2237,8 @@
     function publishPresence() {
       // `brings`: I carry an AI of my own that answers people near me.
       // `composing`: the messages my AI is writing a reply under, right now.
-      if (presence) presence.set({ ...(nostr && binds.get(nostr.pubkey) ? { bind: binds.get(nostr.pubkey).ev } : {}), head, at: slot ? upOf(slot.from) ?? undefined : cursor && cursor !== head ? cursor : undefined, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8), read: readPairs() || undefined });
+      stageSaid = stageWord();
+      if (presence) presence.set({ ...(nostr && binds.get(nostr.pubkey) ? { bind: binds.get(nostr.pubkey).ev } : {}), head, at: slot ? upOf(slot.from) ?? undefined : cursor && cursor !== head ? cursor : undefined, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8), read: readPairs() || undefined, stage: stageWord() || undefined });
       queueDraft();
     }
 
@@ -2312,6 +2318,7 @@
           proof: typeof v.proof === 'string' && v.proof.length === 64 ? v.proof : null, // its proof that it holds an invitation's secret (see keepVouches)
           brings: v.brings === true,                         // a person carrying an AI that answers nearby
           composing: Array.isArray(v.composing) ? v.composing.filter(x => typeof x === 'string').slice(0, 8) : [],
+          stage: typeof v.stage === 'string' && v.stage.length <= 120 ? v.stage : '',   // the files they have open at the right: which write, which file, and whether as source (see stageWord)
           read: typeof v.read === 'string' && v.read.length <= 400 ? v.read : '',   // where they are not reading the newest (see readPairs)
         }));
     }
@@ -2822,6 +2829,9 @@
       if (more) foot.append(more);
       div.replaceChildren(...rows, foot);
     }
+    // What I have open at the right, in a word, for those who move with me: the write (blank: the last on my line), the file, and whether it is read as source.
+    let stageSaid, stageLed = false; // what I last told others; and whether the panel is open because the person I follow has it open
+    function stageWord() { return staged ? [stageV ? stageV.slice(0, 12) : '', stageTab, stageSrc ? 's' : ''].join('|') : ''; }
     const unfolded = new Set(); // runs of writes I have opened out, by their first message
     let staged = false; // whether the files of the line I am reading are open at the right
     // The write the panel stands at: the one I stepped to, if it is on the line I am reading; otherwise the last on it.
@@ -2940,7 +2950,7 @@
       if (!v) staged = false;
       st.hidden = !staged;
       document.body.classList.toggle('staging', staged);
-      if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } stageV = null; return; }
+      if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } stageV = null; if (stageSaid) publishPresence(); return; }
       const fs = pageFs(steps), i = steps.indexOf(v);
       const files = filesOf(fs.log.asOf(fs.marks.get(v.id)));
       const changed = new Set(fs.log.log().filter(e => e.meta.node === v.id).map(e => e.path.slice(6)));
@@ -2963,6 +2973,8 @@
         src.replaceChildren(...files.get(stageTab).split('\n').map(line => el('span', was && !was.has(line) ? 'new' : '', line)));
       }
       const key = v.id + ':' + shown(v.id).id;
+      if (!following) stageLed = false;
+      if (stageWord() !== (stageSaid || '')) publishPresence();
       if (st.dataset.v !== key) { st.dataset.v = key; frame.srcdoc = files.has('index.html') ? servedFiles(files) : '<p style="font:14px system-ui;color:#777;padding:1rem">No index.html yet, so there is nothing to run.</p>'; } // (only a change of what is there runs it again)
     }
     async function summon(parentId, beside = null) {
