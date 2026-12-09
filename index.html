@@ -301,6 +301,7 @@
     .you-word { margin-left: 0.3rem; font: inherit; color: var(--muted); }
     /* (an agent sits closer to its person than people sit to each other) */
     .dot-btn.agent-btn { margin-left: -0.35rem; }
+    .page-ai { display: inline-flex; align-items: center; line-height: 0; padding: 5px 5px 5px 0; margin-left: -0.35rem; }
     .dot-btn:hover { background-color: var(--hover-bg); }
     .dot-btn.followed { box-shadow: 0 0 0 1.5px var(--muted); }
     .marks {
@@ -2880,7 +2881,7 @@
       + '{"do":"sub","path":"script.js","old":"text now in the file","new":"what to put in its place"} changes one place in a file and leaves the rest as it is.\n'
       + '{"do":"run","cmd":"grep -n click script.js"} runs a small program on the files, to look at them: ls, cat, head, tail, wc, grep, sed. They can be joined: grep -n color style.css | head -5.\n'
       + 'A page can be shared live by everyone who has it open: in its script, room.send(data) sends any JSON to the others, room.on("message", (data, from) => {...}) hears what they send, and room.me and room.members are ids. A page is index.html, with its styles and scripts inside it unless it has grown large; the files that exist are listed for you each turn, and there are no others. To change a small part of a file, use sub; write a whole file only to make it or to change most of it. Keep files short.';
-    const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['say', 'read', 'write', 'sub', 'run'] }, text: { type: 'string' }, cmd: { type: 'string' }, old: { type: 'string' }, new: { type: 'string' }, id: { type: 'string' }, path: { type: 'string' }, content: { type: 'string' } }, required: ['do'] };
+    const STEP = { type: 'object', properties: { do: { type: 'string', enum: ['say', 'read', 'write', 'sub', 'run'] }, text: { type: 'string' }, id: { type: 'string' }, path: { type: 'string' }, cmd: { type: 'string' }, old: { type: 'string' }, new: { type: 'string' }, content: { type: 'string' } }, required: ['do'] }; // (in the order a step is written: a model held to this shape may have to keep to its order, and must be able to name the file before what it does to it)
     const stepIn = text => { try { const a = text.indexOf('{'), b = text.lastIndexOf('}'); const o = JSON.parse(text.slice(a, b + 1)); return o && typeof o.do === 'string' ? o : null; } catch { return null; } };
     const NAME = /^[\w-]+\.(html|css|js|json|txt|svg|md)$/;
     // What it is writing, for watching: the words of an answer or the file being written, read out of the unfinished JSON.
@@ -2990,17 +2991,21 @@
         onShow([...did.map(d => '· ' + d), 'thinking…'].join('\n')); // (so that there is always something to see of where it is)
         // (A small model, held to a shape, can run on: blank after blank, or a step with no end. It is cut off, told so, and asked again; twice, and the turn ends.)
         const one = new AbortController();
-        let ranOn = false;
+        let ranOn = false, so = '';
         const off = () => one.abort();
         signal?.addEventListener('abort', off, { once: true });
         try {
           raw = await complete(messages, t => {
-            if (!ranOn && (/\s{120,}$/.test(t) || t.length > 60_000)) { ranOn = true; one.abort(); }
+            so = t;
+            if (!ranOn && (/\s{60,}$/.test(t) || t.length > 60_000)) { ranOn = true; one.abort(); }
             onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n'));
           }, ACT_SYSTEM, { constraint: STEP, whole: true, signal: one.signal });
         } catch (e) {
-          if (ranOn && !signal?.aborted && ++ranOns <= 2) { did.push('ran on without ending; cut off'); messages.push({ role: 'assistant', content: '{}' }, { role: 'user', content: 'Your last step ran on without ending and was cut off. Reply with one short JSON object. For sub, give as "old" only the one line to change.' }); continue; }
-          if (wrote) break; throw e; // (what it had written is kept)
+          // (If what it had written was a whole step but for its close, blanks after the last field, it is closed and taken.)
+          const had = so.trimEnd(), whole = ranOn && !signal?.aborted ? [had + '}'].find(t => stepIn(t) && (() => { try { JSON.parse(t); return true; } catch { return false; } })()) : null;
+          if (whole) { raw = whole; did.push('ran on after its step; closed for it'); }
+          else if (ranOn && !signal?.aborted && ++ranOns <= 2) { did.push('ran on without ending (' + (/"\s*$/.test(had) || /[}\]]$/.test(had) ? 'after' : 'inside') + ' ' + ((had.match(/"(\w+)"\s*:\s*"?[^"]*$/) || had.match(/"(\w+)"\s*:\s*"(?:[^"\\]|\\.)*"?\s*$/) || [])[1] || 'its step') + '); cut off'); messages.push({ role: 'assistant', content: '{}' }, { role: 'user', content: 'Your last step ran on without ending and was cut off. Reply with one short JSON object. For sub, give as "old" only the one line to change.' }); continue; }
+          else if (wrote) break; else throw e; // (what it had written is kept)
         } finally { signal?.removeEventListener('abort', off); }
         const step = stepIn(raw || '');
         messages.push({ role: 'assistant', content: raw || '{}' });
@@ -3410,7 +3415,7 @@
     // and each of those groups shares the shapes out among itself (see shapesFor).
     let shapeMemo = null;
     function shapeOf(id) {
-      const here = others().filter(p => p.ai), key = nodes.size + ':' + here.map(p => p.id).sort().join() + ':' + (aiReady() ? 1 : 0);
+      const here = others().filter(p => p.ai), carry = others().filter(p => !p.ai && p.brings).map(p => p.id), key = nodes.size + ':' + here.map(p => p.id).sort().join() + ':' + carry.sort().join() + ':' + (aiReady() ? 1 : 0);
       // (worked out again whenever what is known changes: a message, who is here, who I am, or a vouching mark whose signature has now been checked, which rebuilds the index without adding a message)
       const known = index();
       if (!shapeMemo || shapeMemo.key !== key || shapeMemo.known !== known || shapeMemo.me !== me) {
@@ -3419,6 +3424,7 @@
         for (const p of here) worn.set(p.id, wearer(p.id, p.of));
         for (const n of nodes.values()) if (isAI(n.author)) { const a = n.author.slice(0, -AI_SUFFIX.length); if (!worn.has(a)) worn.set(a, wearer(a)); }
         if (me && aiReady() && !worn.has(me)) worn.set(me, me);
+        for (const id of carry) if (!worn.has(id)) worn.set(id, id); // (a person's own page AI goes by their id)
         const groups = new Map(), map = new Map();
         for (const [a, w] of worn) groups.set(w, [...(groups.get(w) || []), a]);
         for (const ids of groups.values()) for (const [a, shape] of shapesFor(ids)) map.set(a, shape);
@@ -4190,9 +4196,12 @@
       });
       meBtn.append(dot({ id: me, ai: false }), el('span', 'you-word', 'you'));
       meBtn.firstChild.removeAttribute('title');
+      // (A page's own AI is no one standing anywhere, so it is not a button: but it has a shape, and the bar is where shapes are learned.)
+      const pageAi = (id, title) => { const m = el('span', 'page-ai'); m.append(dot({ id, ai: true, of: id })); m.firstChild.title = title; return m; };
       meBtn.title = following ? 'you · stop following and stay here' : 'you · show where you stand';
       meBtn.setAttribute('aria-label', meBtn.title);
       people.append(meBtn);
+      if (aiReady()) people.append(pageAi(me, settings.kind === 'nano' ? 'your page\'s own AI (nano): it answers when you summon it' : 'your page\'s own AI: it answers when you summon it'));
       // Then my agents, and each person followed directly by theirs. The bar is the legend for every other place these marks appear.
       const follow = p => {
         const isFollowed = following === p.id;
@@ -4206,6 +4215,7 @@
         b.title = isFollowed ? 'stop following' : p.ai ? 'go where this agent is and move with it' : 'go where they are and move with them';
         b.setAttribute('aria-label', b.title);
         people.append(b);
+        if (!p.ai && p.brings) people.append(pageAi(p.id, 'their page\'s own AI'));
       };
       const mine = peers.filter(a => a.ai && a.of === me);
       mine.forEach(follow);
