@@ -2781,6 +2781,14 @@
       try { return JSON.parse('"' + m[2].replace(/\\u[0-9a-fA-F]{0,3}$|\\$/, '') + '"'); } catch { return m[2]; }
     }
     // (`commit`: called with the page as it stands each time a write changes it, and the place it is a new version of, if any.)
+    // What a check asks for next. (A file that is named and not there yet is not a mistake to undo: it is the next thing to write.)
+    function nextFor(check) {
+      if (check.ok) return '';
+      const missing = [...new Set([...check.said.matchAll(/does not exist: ([\w.-]+)/g)].map(m => m[1]))].filter(n => NAME.test(n));
+      const other = (check.said.match(/^- /gm) || []).length > missing.length;
+      return (missing.length ? 'Do not rewrite index.html for that: write ' + missing.map(n => 'the file ' + n).join(', then ') + ' now, with {"do":"write","path":"' + missing[0] + '","content":"..."}.' : '')
+        + (other ? (missing.length ? ' Then fix' : 'Fix') + ' the other problem by writing index.html again, whole, with that put right.' : '');
+    }
     async function act(parentId, onShow, commit) {
       const path = lineage(parentId), own = myAI();
       const who = n => n.author === own ? 'you' : n.author === me ? 'person' : isAI(n.author) ? 'another AI' : 'someone else';
@@ -2808,12 +2816,16 @@
       const filesNow = () => new Map(grant.readDir('/').map(name => [name, grant.readFile(name)]));
       const unhear = log.subscribe(() => { const files = filesNow(); if (files.has('index.html')) commit(bundleOf(files), place); });
       const listing = () => { const names = grant.readDir('/'); return names.length ? names.map(n => `${n} (${grant.readFile(n).split('\n').length} lines)`).join(', ') : 'none yet'; };
+      // (A page already here is run before anything is asked, so that what is wrong with it is known from the start and not found out by accident.)
+      let owing = '';
+      if (place) { onShow('running the page…'); const check = await runCheck(grant); if (!check.ok) owing = check.said + '\n' + nextFor(check); }
       const messages = [{ role: 'user', content: 'The conversation so far, oldest first, as id, who, and how each message begins:\n' + outline
         + '\n\nThe last messages in full:\n\n' + recent
         + '\n\n' + (place ? `The page on this line is [${place.slice(0, 6)}], with files: ${listing()}. Writing a file changes it.` : 'There is no page on this line yet. Writing a file starts one.')
+        + (owing ? '\n\nThat page does not work as it stands.\n' + owing : '')
         + '\n\nAnswer the last message.' }];
       const did = [];
-      let wrote = false, nudges = 0, owing = '', text = '';
+      let wrote = false, nudges = 0, text = '';
       for (let i = 0; i < 8; i++) {
         let raw;
         try { raw = await complete(messages, t => onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n')), ACT_SYSTEM, { constraint: STEP, whole: true }); }
@@ -2829,6 +2841,10 @@
             // (nor is "done" an answer while the page it wrote is still broken: it is told what is still wrong, and goes on)
             nudges++; did.push('said it was done; the page still has problems'); text = '';
             back = 'Your turn has not ended: the page still has problems.\n' + owing;
+          } else if (!wrote && !nudges && /\b(i have|i've) (now |just |already )?(created|updated|added|written|made|changed|fixed|modified|built)\b/i.test(text)) {
+            // (nor a claim to have done what was not done)
+            nudges++; did.push('said it had; it had not'); text = '';
+            back = 'That is not so: you have written nothing this turn. The files are: ' + listing() + '. Do it now with a write, then say what you did.';
           } else if (!wrote && !nudges && /\b(i will|i'll|i can|i am going to|i'm going to|let me|going to)\b/i.test(text)) {
             nudges++; did.push('said it would; asked to do it'); text = '';
             back = 'Your turn has not ended, and nothing has been changed yet: you only said what you would do. If something was to be built or changed, do it now: reply with a read or a write, and say only after writing. If nothing was to be changed, say your answer again.';
@@ -2852,10 +2868,7 @@
               onShow([...did.map(d => '· ' + d), 'running it…'].join('\n'));
               const check = await runCheck(grant);
               did.push(check.ok ? 'ran it: no errors' : 'ran it: found problems');
-              // (a file that is named and not there yet is not a mistake to undo: it is the next thing to write)
-              const missing = [...new Set([...check.said.matchAll(/does not exist: ([\w.-]+)/g)].map(m => m[1]))].filter(n => NAME.test(n));
-              const other = (check.said.match(/^- /gm) || []).length > missing.length;
-              const next = check.ok ? '' : (missing.length ? 'Do not rewrite index.html for that: write ' + missing.map(n => 'the file ' + n).join(', then ') + ' now, with {"do":"write","path":"' + missing[0] + '","content":"..."}.' : '') + (other ? (missing.length ? ' Then fix' : 'Fix') + ' the other problem by writing index.html again, whole, with that put right.' : '');
+              const next = nextFor(check);
               owing = check.ok ? '' : check.said + '\n' + next;
               back += '\n' + check.said + '\n' + (check.ok ? 'If the page now does what was asked, say in one sentence what you did. Otherwise write again.' : next);
             } else back += ' There is no index.html yet, so there is no page to run. Write index.html.';
