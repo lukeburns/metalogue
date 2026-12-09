@@ -906,8 +906,9 @@
     import { roomKeys, hold } from './hold.mjs';
     import * as nip44 from './nip44.mjs';
     import { sha256 } from './event.mjs';
-    import { Vfs } from './vendor/ix/vfs.js';
     import { ScopedVfs } from './vendor/ix/scoped-vfs.js';
+    import { LogVfs } from './vendor/ix/log-vfs.js';
+    import { Kernel } from './vendor/ix/kernel.js';
 
     // ───────────────────────── the tree ─────────────────────────
     // Append-only set of immutable nodes: { id, parent, content, author, t, revises?, trace? }
@@ -2703,11 +2704,56 @@
     const isPage = text => filesIn(text).has('index.html');
     // The page as it is run: index.html, with the files it names beside it put in where it names them.
     // (The frame is sealed and has no address to fetch them from, so this is all the serving there is.)
-    function served(text) {
-      const files = filesIn(text), safe = body => body.replace(/<\/(script|style)/gi, '<\\/$1');
+    // (It is also kept to itself: the frame may load nothing from anywhere, by a rule the browser
+    // enforces, so a page written by anyone here cannot fetch, report or track.)
+    const SEALED = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:">`;
+    function servedFiles(files, first = '') {
+      const safe = body => body.replace(/<\/(script|style)/gi, '<\\/$1');
       return (files.get('index.html') || '')
         .replace(/<link\b[^>]*\bhref=["']?\.?\/?([\w.-]+)["']?[^>]*>/gi, (all, name) => files.has(name) ? '<style>\n' + safe(files.get(name)) + '\n</style>' : all)
-        .replace(/<script\b[^>]*\bsrc=["']?\.?\/?([\w.-]+)["']?[^>]*>\s*<\/script>/gi, (all, name) => files.has(name) ? '<script>\n' + safe(files.get(name)) + '\n<\/script>' : all);
+        .replace(/<script\b[^>]*\bsrc=["']?\.?\/?([\w.-]+)["']?[^>]*>\s*<\/script>/gi, (all, name) => files.has(name) ? '<script>\n' + safe(files.get(name)) + '\n<\/script>' : all)
+        .replace(/^(\s*<!doctype[^>]*>)?/i, m => (m || '') + SEALED + first);
+    }
+    const served = text => servedFiles(filesIn(text));
+    // Running a page to see whether it works: loaded out of sight in a sealed frame, with a few
+    // lines put in ahead of it that listen for what goes wrong and, once it has settled, say what
+    // is there. What comes back is what a person would notice at a glance.
+    function runPage(files) {
+      const token = crypto.randomUUID(), here = location.origin;
+      const probe = `<script>(()=>{const out=[],say=m=>{m=String(m).slice(0,200);if(!out.includes(m))out.push(m)};`
+        + `addEventListener('securitypolicyviolation',e=>{const u=String(e.blockedURI||'');say(u.startsWith(${JSON.stringify(here)})?'index.html names a file that does not exist: '+u.split('/').pop():u==='inline'||u==='eval'?'blocked: '+u+' '+e.violatedDirective:'blocked, because nothing may be loaded from elsewhere: '+u)});`
+        + `addEventListener('error',e=>{if(!e.target||e.target===window)say('script error: '+e.message+(e.lineno?' (line '+e.lineno+')':''))},true);`
+        + `addEventListener('unhandledrejection',e=>say('unhandled rejection: '+(e.reason&&e.reason.message||e.reason)));`
+        + `const ce=console.error;console.error=(...a)=>{say('console.error: '+a.join(' '));ce.apply(console,a)};`
+        + `addEventListener('load',()=>setTimeout(()=>{const b=document.body;parent.postMessage({T:${JSON.stringify(token)},errors:out,title:document.title,text:(b?b.innerText:'').replace(/\\s+/g,' ').trim().slice(0,160),elements:document.querySelectorAll('body *').length,controls:document.querySelectorAll('button,input,select,textarea,a').length,animations:document.getAnimations?document.getAnimations().length:0},'*')},600))})()<\/script>`;
+      return new Promise(done => {
+        const frame = document.createElement('iframe');
+        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;height:600px;border:0;opacity:0;pointer-events:none';
+        const end = r => { clearTimeout(late); removeEventListener('message', hear); frame.remove(); done(r); };
+        const hear = e => { if (e.source === frame.contentWindow && e.data && e.data.T === token) end(e.data); };
+        const late = setTimeout(() => end({ errors: ['the page did not finish loading within 6 seconds'], text: '', elements: 0, controls: 0, animations: 0 }), 6000);
+        addEventListener('message', hear);
+        frame.srcdoc = servedFiles(files, probe);
+        document.body.append(frame);
+      });
+    }
+    // The check is a process (in @spoon/ix's sense: a program over its streams, given a
+    // filesystem and nothing else): it runs the page from the files it is granted, writes what it
+    // saw to its output, and exits 0 if nothing went wrong.
+    const checker = async io => {
+      const r = await runPage(new Map(io.fs.readDir('/').map(name => [name, io.fs.readFile(name)])));
+      const seen = (r.text ? `It shows: "${r.text}".` : 'It shows no text.') + ` ${r.elements} elements` + (r.controls ? `, ${r.controls} of them to press or fill` : '') + (r.animations ? `, ${r.animations} animation${r.animations === 1 ? '' : 's'} running` : '') + '.';
+      io.stdout.write(r.errors.length ? `Ran the page: ${r.errors.length} problem${r.errors.length === 1 ? '' : 's'}.\n` + r.errors.slice(0, 5).map(e => '- ' + e).join('\n') + '\n' + seen : 'Ran the page: no errors. ' + seen);
+      return r.errors.length ? 1 : 0;
+    };
+    async function runCheck(grant) {
+      const kernel = new Kernel(null), proc = kernel.spawn(checker, { fs: grant });
+      kernel.start();
+      const code = await proc.wait();
+      let said = '';
+      for (let c; (c = await proc.stdout.read()) !== null;) said += c;
+      return { ok: code === 0, said };
     }
     let staged = null; // the place whose page is running at the right
     // The browser's own model does not only reply. Summoned, it is shown the line in outline (each
@@ -2731,7 +2777,8 @@
       if (!m) return '';
       try { return JSON.parse('"' + m[2].replace(/\\u[0-9a-fA-F]{0,3}$|\\$/, '') + '"'); } catch { return m[2]; }
     }
-    async function act(parentId, onShow) {
+    // (`commit`: called with the page as it stands each time a write changes it, and the place it is a new version of, if any.)
+    async function act(parentId, onShow, commit) {
       const path = lineage(parentId), own = myAI();
       const who = n => n.author === own ? 'you' : n.author === me ? 'person' : isAI(n.author) ? 'another AI' : 'someone else';
       const pageNote = c => 'a page, with files ' + [...filesIn(c)].map(([f, b]) => `${f} (${b.split('\n').length} lines)`).join(', ');
@@ -2740,8 +2787,23 @@
       const outline = path.slice(-40).map(n => `[${n.id.slice(0, 6)}] ${who(n)}: ${isPage(said(n)) ? pageNote(said(n)) : clip(said(n), 80)}`).join('\n');
       const recent = path.slice(-3).map(n => `${who(n)}: ${isPage(said(n)) ? '(' + pageNote(said(n)) + ')' : said(n).length > 1500 ? said(n).slice(0, 1500) + '…' : said(n)}`).join('\n\n');
       const place = [...path].reverse().find(n => isPage(said(n)))?.id || null;
-      const grant = new ScopedVfs(new Vfs(), 'pages/' + (place || 'new'));
-      if (place) for (const [name, body] of filesIn(shown(place).content)) grant.writeFile(name, body);
+      // The page's files are a log in which every write is an event (a LogVfs). It is rebuilt
+      // from what the dialogue already holds, one version of the message after another, ending
+      // with the one being read; and each write made now goes back into the dialogue at once,
+      // as a new version of the message, so the page's history is the log and nothing is kept elsewhere.
+      const log = new LogVfs(), grant = new ScopedVfs(log, 'page');
+      if (place) {
+        const reading = shown(place);
+        let before = new Map();
+        for (const v of versionsOf(place).filter(v => v !== reading).concat(reading)) {
+          const files = filesIn(v.content), meta = { version: v.id, by: v.author };
+          for (const name of before.keys()) if (!files.has(name)) log.removeFile('/page/' + name, meta);
+          for (const [name, body] of files) log.writeFile('/page/' + name, body, meta);
+          before = files;
+        }
+      }
+      const filesNow = () => new Map(grant.readDir('/').map(name => [name, grant.readFile(name)]));
+      const unhear = log.subscribe(() => { const files = filesNow(); if (files.has('index.html')) commit(bundleOf(files), place); });
       const listing = () => { const names = grant.readDir('/'); return names.length ? names.map(n => `${n} (${grant.readFile(n).split('\n').length} lines)`).join(', ') : 'none yet'; };
       const messages = [{ role: 'user', content: 'The conversation so far, oldest first, as id, who, and how each message begins:\n' + outline
         + '\n\nThe last messages in full:\n\n' + recent
@@ -2775,12 +2837,22 @@
           else back = who(at) + ' wrote:\n' + c.slice(0, 6000);
         } else if (step.do === 'write') {
           if (!NAME.test(step.path || '') || typeof step.content !== 'string') back = 'Error: a file needs a plain name such as index.html, style.css or app.js, and its whole content.';
-          else { grant.writeFile(step.path, step.content); wrote = true; did.push('wrote ' + step.path); back = 'Written. Files: ' + listing() + '. Write another file if one is needed, or say in one sentence what you did.'; }
+          else {
+            grant.writeFile(step.path, step.content); wrote = true; did.push('wrote ' + step.path);
+            back = 'Written. Files: ' + listing() + '.';
+            // (and it is run, there and then, and told what came of it: a small model is helped more by seeing than by being told to take care)
+            if (filesNow().has('index.html')) {
+              onShow([...did.map(d => '· ' + d), 'running it…'].join('\n'));
+              const check = await runCheck(grant);
+              did.push(check.ok ? 'ran it: no errors' : 'ran it: found problems');
+              back += '\n' + check.said + '\n' + (check.ok ? 'If the page now does what was asked, say in one sentence what you did. Otherwise write again.' : 'Fix this by writing the file again.');
+            } else back += ' There is no index.html yet, so there is no page to run. Write index.html.';
+          }
         } else back = 'Error: do must be say, read or write.';
         messages.push({ role: 'user', content: back });
       }
-      const files = wrote ? new Map(grant.readDir('/').map(name => [name, grant.readFile(name)])) : null;
-      return { text, place, page: files && files.has('index.html') ? bundleOf(files) : null, lost: !!files && !files.has('index.html') };
+      unhear();
+      return { text, wrote, lost: wrote && !filesNow().has('index.html') };
     }
     function drawStage() {
       const st = $('stage');
@@ -2805,7 +2877,31 @@
         // The whole reply lands at once, as a single immutable node, like anyone else's.
         const show = t => { if (mine === gen) showWriting(parentId, t); };
         // (the browser's own model acts: it may read, and write a page, before it answers; any other is asked for its reply)
-        const acted = settings.kind === 'nano' ? await act(parentId, show).finally(() => writingNow.delete(parentId)) : null;
+        const from = beside && nodes.get(beside);
+        // My page's own AI speaks under my key, so it is mine by construction: the first time it
+        // is about to speak in a dialogue I say so, with the same mark that vouches for an assistant I brought.
+        const vouch = () => { if (![...nodes.values()].some(n => n.vouch === me && n.author === me)) { append(parentId, 'Vouched.', me, { vouch: me }); ix = null; setTimeout(() => { try { ix = null; render(); } catch {} }, 400); } }; // (it counts once its signature has been checked)
+        // A page it writes goes into the dialogue write by write: the first makes a message (or a
+        // new version of the page it is working on), and each one after a new version of that.
+        let made = null, lastV = null, under = parentId;
+        const commit = (bundle, place) => {
+          if (mine !== gen) return;
+          vouch();
+          const at = place || made;
+          if (at) {
+            const was = lastV ? nodes.get(lastV) : shown(at);
+            const v = append(nodes.get(at).parent, bundle.slice(0, 40_000), myAI(), { revises: was.id, over: was.sig });
+            lastV = v.id;
+            if (shown(at).id !== v.id) chosen.set(at, v.id); // (I asked for the change: I read it, though a version of my own would otherwise come first)
+            staged = at;
+          } else {
+            reply = from ? append(from.parent, bundle.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {})
+              : append(parentId, bundle.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
+            made = lastV = staged = under = reply.id;
+          }
+          render();
+        };
+        const acted = settings.kind === 'nano' ? await act(parentId, show, commit).finally(() => writingNow.delete(parentId)) : null;
         const text = acted ? acted.text : await complete(buildMessages(parentId), show).finally(() => writingNow.delete(parentId));
         if (mine !== gen) {
           // I opened another dialogue while it was writing. The reply is put with the one it
@@ -2819,26 +2915,12 @@
           }
           return;
         }
-        // My page's own AI speaks under my key, so it is mine by construction: the first time it
-        // is about to speak in a dialogue I say so, with the same mark that vouches for an assistant I brought.
-        if ((text || acted?.page) && ![...nodes.values()].some(n => n.vouch === me && n.author === me)) { append(parentId, 'Vouched.', me, { vouch: me }); ix = null; setTimeout(() => { try { ix = null; render(); } catch {} }, 400); } // (it counts once its signature has been checked)
-        const from = beside && nodes.get(beside);
-        // A page it wrote: a new version of the page it worked on, or a new message here; what it says of it follows.
-        let under = parentId;
+        if (text) vouch();
         if (acted?.lost) notice = 'your ai wrote files but no index.html, so there is no page';
-        if (acted?.page && acted.place) {
-          const was = shown(acted.place);
-          append(nodes.get(acted.place).parent, acted.page.slice(0, 40_000), myAI(), { revises: was.id, over: was.sig });
-          staged = acted.place;
-        } else if (acted?.page) {
-          reply = from ? append(from.parent, acted.page.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {})
-            : append(parentId, acted.page.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
-          staged = under = reply.id;
-        }
         if (text && reply) reply = append(under, text.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
         else if (text && from) reply = append(from.parent, text.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {});
         else if (text) reply = append(parentId, text.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
-        else if (!acted?.page && !notice) notice = 'your ai returned nothing';
+        else if (!acted?.wrote && !notice) notice = 'your ai returned nothing';
       } catch (err) {
         if (mine !== gen) return;
         notice = `your ai: ${err.message}`.slice(0, 160);
