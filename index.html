@@ -2644,7 +2644,8 @@
       if (!live) { render(); return; }
       if (nodes.has(parentId) && tailOf(parentId) === head) live.textContent = text;
     }
-    async function summon(parentId) {
+    // (`beside`: the reply is to stand beside this message, as a line of its own, not after the end of mine)
+    async function summon(parentId, beside = null) {
       if (!aiReady() || !nodes.has(parentId)) return;
       pending.set(parentId, (pending.get(parentId) || 0) + 1);
       notice = '';
@@ -2667,7 +2668,9 @@
           }
           return;
         }
-        if (text) reply = append(parentId, text.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
+        const from = beside && nodes.get(beside);
+        if (text && from) reply = append(from.parent, text.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {});
+        else if (text) reply = append(parentId, text.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
         else notice = 'your ai returned nothing';
       } catch (err) {
         if (mine !== gen) return;
@@ -2677,7 +2680,9 @@
       if (left > 0) pending.set(parentId, left); else pending.delete(parentId);
       publishPresence();
 
-      if (reply && head === parentId && nodes.get(parentId).author === me && childrenOf(parentId).length === 1) {
+      if (reply && beside) {
+        if (slot?.from === beside && !$('replyInput').value.trim()) { slot = null; walk(reply.id, { scroll: true }); } else render();
+      } else if (reply && head === parentId && nodes.get(parentId).author === me && childrenOf(parentId).length === 1) {
         setHead(reply.id, { scroll: true });
       } else {
         render();
@@ -3844,7 +3849,7 @@
       if ([...pending.keys()].some(k => nodes.has(k) && tailOf(k) === head)) composer({ id: me, ai: false }, true);
 
       $('replyInput').placeholder = slot ? 'Begin another line here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
-      $('summonBtn').hidden = !(aiReady() && head) || !!slot;
+      $('summonBtn').hidden = !(aiReady() && head) || (!!slot && !(nodes.has(slot.from) && upOf(slot.from)));
       $('summonBtn').textContent = settings.kind === 'nano' ? 'summon nano' : 'summon ai here';
       // A retired line is not written into. Whoever began it can open it again.
       const shut = !slot && settings.xRoom && isRetired(head);
@@ -4196,7 +4201,8 @@
       }
     });
     $('appendBtn').addEventListener('click', reply);
-    $('summonBtn').addEventListener('click', () => summon(head));
+    // (while I am beginning a line beside a message, the AI is asked for one there too: another answer to what that message answers)
+    $('summonBtn').addEventListener('click', () => slot ? summon(upOf(slot.from), slot.from) : summon(head));
 
     // The choice of where a new dialogue is kept, under the box of one not yet begun: a line
     // that says it, opening a small panel of relays to tick, add to and remove from.
