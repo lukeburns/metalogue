@@ -2989,6 +2989,7 @@
       log.replaceChildren(...(myAssistants().length ? [] : [el('p', '', 'No assistant of yours is here. Bring one with the line in settings; it is known as yours when it arrives by that line.')]), ...rows);
     }
     let askWith = { run: [], words: null };
+    let askPlace = null; // the box's own placeholder, kept while it says why nothing can be asked
     function openAsk() {
       if (!settings.xAsk || editing || $('settings').open) return;
       if (finding) shutFind();
@@ -3005,8 +3006,13 @@
       $('asker').hidden = false;
       placeFloat($('asker'));
       $('askInput').value = '';
+      // (Nothing can be asked with no assistant of mine here to ask, or with nothing to sign the request by: the box says so and takes no words.)
+      const cannot = !myAssistants().length ? 'no assistant of yours is in this dialogue' : !sendNote || !signer ? 'a request has to be signed, and this page has no key to sign with here' : '';
+      $('askInput').disabled = !!cannot;
+      if (askPlace === null) askPlace = $('askInput').placeholder;
+      $('askInput').placeholder = cannot ? 'Nothing can be asked: ' + cannot + '.' : askPlace;
       drawHistory();
-      $('askInput').focus();
+      if (!cannot) $('askInput').focus();
     }
     function shutAsk() { if (!asking) return; asking = false; $('asker').hidden = true; try { CSS.highlights?.delete('held'); } catch {} }
     async function sendAsk() {
