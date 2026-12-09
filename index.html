@@ -937,6 +937,9 @@
       const at = (url.searchParams.get('at') || '').trim() || null;
       READING = url.searchParams.get('v') || '';
       AS = url.searchParams.get('as') || '';
+      // (A reload of my own page is not a visit to a link: I read by my own choices again, not by what the bar happened to say.)
+      // (Known by this tab having written that very address itself, last.)
+      try { const own = sessionStorage.getItem('dialogue:bar') || ''; if (AS && at && own.includes('/' + encodeURIComponent(at)) && new URLSearchParams(own.split('?')[1] || '').get('as') === AS) AS = READING = ''; } catch {}
       url.searchParams.delete('as');
       KEPT_IN_LINK = url.searchParams.get('kept');
       url.searchParams.delete('kept');
@@ -1765,8 +1768,10 @@
       // The address is where I am: the message I am reading, which stays put and can be shared as
       // it is. While I move with someone it is theirs, which moves as they do. ("copy invite
       // link" gives my own moving address.)
-      const next = following ? pathOf(following) + QUERY : BASE + encodeURIComponent(ROOM) + ((cursor ?? head) ? '/' + (cursor ?? head) : '') + QUERY; // (the moving kind: it says where, not in which versions)
+      // (My own address is the fixed kind, the same as "link" under the message gives: copied from the bar, it opens as I am reading now.)
+      const next = following ? pathOf(following) + QUERY : (cursor ?? head) ? fixedLink(cursor ?? head) : BASE + encodeURIComponent(ROOM) + QUERY;
       if (location.pathname + location.search !== next) history.replaceState(null, '', next);
+      try { sessionStorage.setItem('dialogue:bar', next); } catch {}
     }
 
     // Stay with the person I'm following, as far as the nodes I hold allow.
