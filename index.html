@@ -806,7 +806,7 @@
   <div id="tasks" class="tasks" hidden></div>
   <aside id="stage" class="stage" hidden>
     <div class="stage-bar"><span id="stageTitle"></span><span class="stage-gap"></span><button type="button" id="stageReload" class="link-btn" title="run it again from the start">run again</button><button type="button" id="stageShut" class="link-btn">close</button></div>
-    <iframe id="stageFrame" sandbox="allow-scripts" title="a page written in this dialogue"></iframe>
+    <iframe id="stageFrame" sandbox="allow-scripts allow-modals allow-forms" title="a page written in this dialogue"></iframe>
   </aside>
 
   <div id="asker" class="finder" hidden>
@@ -2826,7 +2826,7 @@
         + '\n\nAnswer the last message.' }];
       const did = [];
       let wrote = false, nudges = 0, text = '';
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 12; i++) {
         let raw;
         try { raw = await complete(messages, t => onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n')), ACT_SYSTEM, { constraint: STEP, whole: true }); }
         catch (e) { if (wrote) break; throw e; } // (what it had written is kept)
@@ -2837,7 +2837,7 @@
         else if (step.do === 'say') {
           text = typeof step.text === 'string' ? step.text.trim() : '';
           // (A promise is not an answer. Said before anything was done, once, it is handed back: do it, then say.)
-          if (owing && nudges < 2) {
+          if (owing && nudges < 3) {
             // (nor is "done" an answer while the page it wrote is still broken: it is told what is still wrong, and goes on)
             nudges++; did.push('said it was done; the page still has problems'); text = '';
             back = 'Your turn has not ended: the page still has problems.\n' + owing;
