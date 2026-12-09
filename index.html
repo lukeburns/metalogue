@@ -116,6 +116,10 @@
     .map g.gone .pt.on { fill: var(--bg); stroke: var(--ink); opacity: 0.9; }
     .map g.gone .pt.here { fill: var(--bg); stroke: var(--now); stroke-width: 1.6; opacity: 1; }
     .map .edge.gone { opacity: 0.22; stroke-dasharray: 1 2; }
+    .map .edge.join { opacity: 0.55; }
+    .map g.joining .halo { fill: var(--now); opacity: 0.35; }
+    .meet { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; align-items: baseline; font-size: 0.78rem; color: var(--muted); margin: 0.9rem 0 0.2rem; }
+    .meet .link-btn.now { color: var(--ink); text-decoration: none; cursor: default; }
     .map .edge.gone.on { opacity: 0.7; }
     .closing { display: block; font-family: var(--font-sans); font-size: 0.68rem; color: var(--muted); margin-bottom: 0.15rem; }
     .retired-bar { display: flex; gap: 0.8rem; align-items: baseline; font-family: var(--font-sans); font-size: 0.78rem; color: var(--muted); padding: 0.4rem 0; }
@@ -754,6 +758,7 @@
     <section class="composer" aria-label="Reply">
       <div id="retiredBar" class="retired-bar" hidden></div>
       <div id="carryBar" class="retired-bar" hidden></div>
+      <div id="joinBar" class="retired-bar" hidden></div>
       <textarea id="replyInput" rows="1" placeholder="Reply..."></textarea>
       <div id="keepRow" class="keep-row">
         <button type="button" id="keepBtn" class="link-btn" title="where this dialogue will live" aria-expanded="false"></button>
@@ -771,6 +776,7 @@
       <div class="composer-footer">
         <span id="notice" class="notice"></span>
         <button type="button" id="retireBtn" class="link-btn" hidden title="close this branch: nothing more is written into it, and it is set aside at the right of the map. It can be reopened. Leaves no message. · ⌘⌫ when the reply box is empty">retire this branch</button>
+        <button type="button" id="joinBtn" class="link-btn" hidden title="bring another line to meet this one: choose it, then write the message where they meet. Or ⌘-click a line on the map. · ⌘J">join…</button>
         <button type="button" id="summonBtn" class="link-btn" hidden>summon ai here</button>
         <button type="button" id="appendBtn" class="link-btn">Append</button>
       </div>
@@ -1195,6 +1201,8 @@
         && (n.vouch === undefined || (typeof n.vouch === 'string' && n.vouch.length > 0 && n.vouch.length <= 64 && !n.author.endsWith(AI_SUFFIX)))
         // of: on an assistant's message, the person it is here for (its own claim, under its own signature)
         && (n.of === undefined || (typeof n.of === 'string' && n.of.length <= 64 && n.author.endsWith(AI_SUFFIX)))
+        // joins: the ends of other lines that arrive, with the line it is written under, at this message
+        && (n.joins === undefined || (Array.isArray(n.joins) && n.joins.length <= 8 && n.joins.every(x => typeof x === 'string' && x.length <= 64)))
         && (n.since === undefined || (n.retire === true && typeof n.since === 'string' && n.since.length <= 64))
         && (n.quotes === undefined || (Array.isArray(n.quotes) && n.quotes.length <= 12 && n.quotes.every(q => q && typeof q === 'object'
           && typeof q.id === 'string' && q.id.length <= 64 && typeof q.text === 'string' && q.text.length > 0 && q.text.length <= 600)));
@@ -1267,10 +1275,41 @@
       return path.reverse();
     }
 
+    // Joins (a trial). Several lines may arrive at one message. The event does not say which of
+    // them is the main one; each reader reads up from a join along the line they came to it by.
+    const via = new Map(); // join -> the end I came by (mine alone, for this visit)
+    let joining = []; // ends of other lines that the message I am writing will join to the line I am in
+    const joinsAt = id => index().joins?.get(canon(id)) || null;
+    const joinedBelow = id => (id === null ? [] : index().joined?.get(canon(id)) || []);
+    // Before I go to `target`: any join on the way up from it is read by the line I am leaving, if that line arrives at it.
+    function arriveBy(target) {
+      const x = index();
+      if (!x.joins || !x.joins.size || target === null || head === null) return;
+      const was = lineage(head).map(n => n.id), seen = new Set();
+      for (let c = canon(target); c && !seen.has(c); c = upOf(c)) {
+        seen.add(c);
+        const ends = x.joins.get(c);
+        if (!ends || was.includes(c)) continue;
+        const e = ends.filter(e => was.includes(e)).sort((a, b) => was.indexOf(b) - was.indexOf(a))[0];
+        if (e) via.set(c, e);
+      }
+    }
+    function toggleJoin(id) {
+      if (head === null || slot || !settings.xRoom) return;
+      const end = tailOf(canon(id));
+      if (end === head || lineage(head).some(n => n.id === end)) return; // (a line does not meet itself)
+      joining = joining.includes(end) ? joining.filter(e => e !== end) : [...joining, end].slice(-7);
+      render();
+      $('replyInput').focus();
+    }
     // The message a place stands under, as the page reads the tree (see index).
     function upOf(id) {
       const c = canon(id), x = index();
-      if (x.up) return x.up.get(c) ?? null;
+      if (x.up) {
+        // (a join stands under whichever of its lines I came to it by; see arriveBy)
+        const ends = x.joins?.get(c), v = ends && via.get(c);
+        return v && ends.includes(v) ? v : x.up.get(c) ?? null;
+      }
       const n = nodes.get(c);
       return n && n.parent ? canon(n.parent) : null;
     }
@@ -1350,7 +1389,7 @@
           if (held.sig === undefined && n.sig !== undefined && n.content === held.content && n.author === held.author && n.t === held.t) {
             held.key = n.key; held.sig = n.sig; proof.delete(held.id); mended = true;
             // ...and with it whatever else a page older than these fields dropped in passing it on
-            for (const k of ['seen', 'fork', 'quotes', 'over', 'retire', 'reopen', 'since', 'of', 'vouch', 'move', 'upto', 'to', 'folds', 'saw']) if (held[k] === undefined && n[k] !== undefined) { held[k] = k === 'quotes' ? n.quotes.map(q => ({ id: q.id, text: q.text })) : n[k]; ix = null; }
+            for (const k of ['seen', 'fork', 'quotes', 'over', 'retire', 'reopen', 'since', 'of', 'vouch', 'move', 'upto', 'to', 'folds', 'saw', 'joins']) if (held[k] === undefined && n[k] !== undefined) { held[k] = k === 'quotes' ? n.quotes.map(q => ({ id: q.id, text: q.text })) : n[k]; ix = null; }
           }
           continue;
         }
@@ -1369,6 +1408,7 @@
         if (n.vouch !== undefined) clean.vouch = n.vouch;
         if (n.move !== undefined) { clean.move = n.move; clean.to = n.to; if (n.upto !== undefined) clean.upto = n.upto; }
         if (n.folds !== undefined) clean.folds = [...n.folds];
+        if (n.joins !== undefined) clean.joins = [...n.joins];
         if (n.saw !== undefined) clean.saw = [...n.saw];
         if (n.reopen) clean.reopen = true;
         if (n.ev && fromEvent.has(n)) clean.ev = n.ev; // (the event it was made from, kept to be passed on and checked)
@@ -1389,6 +1429,8 @@
     function setHead(id, { scroll = false } = {}) {
       if (id !== null && !nodes.has(id)) return;
       const asked = id === null ? null : canon(id);
+      arriveBy(tailOf(asked));
+      if (tailOf(asked) !== head) joining = [];
       head = tailOf(asked); // in a room I stand at the end of its line, wherever in it I was pointed
       cursor = asked !== head ? asked : null;
       slot = null;
@@ -1432,6 +1474,8 @@
       slot = null;
       const was = articleOf(from)?.getBoundingClientRect().top;
       following = null; visit = null; notice = '';
+      arriveBy(t.end);
+      joining = [];
       head = t.end;
       cursor = t.to === head ? null : t.to;
       persist();
@@ -1549,8 +1593,23 @@
       if (key === 'ArrowDown') { if (i < path.length - 1) look(path[i + 1].id); return true; }
       // Sideways to the message beside this one; past the last on that side (or with ⌘ from
       // anywhere), to an empty place beside it, where a new line can be begun.
+      // At a join, left and right go between the lines that meet there: a fork turned over.
+      const meets = side && !fresh ? joinsAt(path[i].id) : null;
+      if (meets) {
+        const lay = layoutOf(), ends = [...meets].sort((a, b) => (lay.at.get(a)?.x ?? 0) - (lay.at.get(b)?.x ?? 0));
+        const now = ends.indexOf(upOf(path[i].id)), to = ends[now + (side === 'right' ? 1 : -1)];
+        if (to) readJoinBy(path[i].id, to);
+        return true;
+      }
       if (beside[side] && !fresh) sidestep(side); else openSlot(side);
       return true;
+    }
+    function readJoinBy(join, end) {
+      const was = articleOf(join)?.getBoundingClientRect().top;
+      via.set(join, end);
+      render();
+      const now = articleOf(join)?.getBoundingClientRect().top;
+      if (was != null && now != null) window.scrollBy(0, now - was);
     }
     function openSlot(side) {
       const from = cursor ?? head;
@@ -1697,7 +1756,7 @@
       return text.replace(mine, (_, room, id) => '/' + room + '/' + (id || ''));
     }
 
-    function append(parent, content, author, { revises, trace, seen, fork, quotes, over, retire, reopen, since, vouch, move, upto, to, folds } = {}) {
+    function append(parent, content, author, { revises, trace, seen, fork, quotes, over, retire, reopen, since, vouch, move, upto, to, folds, joins } = {}) {
       if (author === me) content = universal(content);
       const node = { id: crypto.randomUUID(), parent, content, author, t: Date.now() };
       if (seen) node.seen = seen.slice(0, 8);
@@ -1711,6 +1770,7 @@
       if (move) { node.move = move; node.to = to; if (upto) node.upto = upto; }
       if (reopen) node.reopen = true;
       if (folds && folds.length) node.folds = folds.slice(0, 32);
+      if (joins && joins.length) node.joins = joins.slice(0, 8);
       node.saw = headsOf(nodes); // what I held when I wrote this: it is by this, not by clocks, that later rules know what I had seen
       if (trace) node.trace = trace;
       // Mine, and my key of the Nostr kind is ready: it is an event. Its id is the hash of what
@@ -2644,6 +2704,15 @@
         const first = kids.map(k => at.get(k.id)).find(k => k && k.x >= 0 && k.y === top.y + 1);
         at.get(top.n.id).x = first ? first.x : cols++;
       }
+      // A join stands below every line that arrives at it, and what follows it moves down with it.
+      if (x.joins) for (const [j, es] of [...x.joins].sort((a, b) => (at.get(a[0])?.y ?? 0) - (at.get(b[0])?.y ?? 0))) {
+        const p = at.get(j);
+        if (!p) continue;
+        const d = Math.max(...es.map(e => at.get(e)?.y ?? -1)) + 1 - p.y;
+        if (d <= 0) continue;
+        const todo = [j], met = new Set();
+        while (todo.length) { const id = todo.pop(); if (met.has(id)) continue; met.add(id); const q = at.get(id); if (q) { q.y += d; deep = Math.max(deep, q.y); } for (const k of kidsOf(id)) todo.push(k.id); }
+      }
       const ends = []; // column -> the message at its foot
       for (const [id, p] of at) if (!ends[p.x] || p.y > at.get(ends[p.x]).y) ends[p.x] = id;
       if (ghost) return { at, cols, deep, ends, hid };
@@ -2818,6 +2887,7 @@
     // words are listed, branches by their opening line; on the map everything else dims and
     // what matches stays lit, retired branches opened out so they can be seen. Up and down
     // choose, Enter goes there, Escape puts it away.
+    let findJoin = false; // (the find box opened to choose a line to join with mine)
     let finding = false, found = [], foundAt = 0, findNew = false; // (findNew: nothing matches, so Enter would begin a branch)
     const firstLine = id => shown(id).content.split('\n').map(l => l.trim()).find(l => l && !/^>\s?\S/.test(l)) || shown(id).content.replace(/\s+/g, ' ');
     function litFound() {
@@ -2853,7 +2923,7 @@
       const mark = t => { if (!lit) return esc(t); let out = '', last = 0; for (const m of t.matchAll(lit)) { const from = m.index + m[1].length; out += esc(t.slice(last, from)) + '<mark>' + esc(m[2]) + '</mark>'; last = from + m[2].length; } return out + esc(t.slice(last)); };
       // Nothing holds those words: Enter begins a branch with them instead (as nvALT makes a note of a search that finds none).
       const wasNew = findNew;
-      findNew = !!(words.length && !found.length && newBranchFrom() !== null);
+      findNew = !!(words.length && !found.length && !findJoin && newBranchFrom() !== null);
       if (findNew !== wasNew) render(); // the map shows, dotted, the branch that Enter would begin
       if (findNew) {
         const row = button('find-row sel', '', beginFound);
@@ -2884,7 +2954,9 @@
     }
     function goFound(i) {
       const f = found[i];
+      const joinTo = findJoin;
       shutFind();
+      if (f && nodes.has(f.id) && joinTo) return toggleJoin(f.id);
       if (f && nodes.has(f.id)) walk(f.id, { scroll: true });
     }
     // Where a branch begun from the find box leaves from: the fork the branch I am reading left from,
@@ -2906,9 +2978,11 @@
       walk(node.id, { scroll: true });
       $('replyInput').focus();
     }
-    function openFind() {
+    function openFind(toJoin = false) {
       if (!settings.xFind || editing || $('settings').open) return;
       finding = true;
+      findJoin = toJoin;
+      $('findInput').placeholder = toJoin ? 'Find the line that meets this one…' : 'Find a branch or a message…';
       $('finder').hidden = false;
       placeFloat($('finder'));
       $('findInput').value = '';
@@ -2920,6 +2994,7 @@
     function shutFind() {
       if (!finding) return;
       finding = false;
+      findJoin = false;
       findNew = false;
       $('finder').hidden = true;
       found = [];
@@ -2931,11 +3006,12 @@
       if (e.key === 'Escape') { e.preventDefault(); shutFind(); }
       else if (e.key === 'ArrowDown') { e.preventDefault(); moveFound(1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); moveFound(-1); }
-      else if (e.key === 'Enter') { e.preventDefault(); if (found.length) goFound(foundAt); else if ($('findInput').value.trim()) beginFound(); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (found.length) goFound(foundAt); else if ($('findInput').value.trim() && !findJoin) beginFound(); }
     });
     $('findInput').addEventListener('blur', () => setTimeout(() => { if (finding && document.activeElement !== $('findInput')) shutFind(); }, 150));
     window.addEventListener('keydown', e => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'l' || e.key === 'k') && settings.xFind) { e.preventDefault(); finding ? shutFind() : openFind(); }
+      else if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'j' && settings.xFind && settings.xRoom && !$('joinBtn').hidden) { e.preventDefault(); finding ? shutFind() : openFind(true); }
     }, true);
 
     // The branch header (a trial, `xHead`). The branch I am reading began at the first message
@@ -3028,7 +3104,14 @@
           const mid = Y(up) + dy / 2;
           edges[on.has(id) ? 'append' : 'prepend'](svg('path', { d: `M${X(up)},${Y(up)} C${X(up)},${mid} ${X(p)},${mid} ${X(p)},${Y(p)}` }, 'edge' + (on.has(id) ? ' on' : '') + (id !== GHOST && isGone(id) ? ' gone' : '')));
         }
-        const one = svg('g', {}, (id !== GHOST && isGone(id) ? 'gone' : '') + (selOnMap.has(id) ? ' picked' : ''));
+        // the other lines that arrive here: each comes down its own column and turns in at the last
+        for (const e of joinsAt(id) || []) {
+          const q = e !== above && at.get(e);
+          if (!q) continue;
+          const turn = Math.max(Y(q), Y(p) - dy);
+          edges.prepend(svg('path', { d: `M${X(q)},${Y(q)} L${X(q)},${turn} C${X(q)},${turn + (Y(p) - turn) / 2} ${X(p)},${turn + (Y(p) - turn) / 2} ${X(p)},${Y(p)}` }, 'edge join'));
+        }
+        const one = svg('g', {}, (id !== GHOST && isGone(id) ? 'gone' : '') + (selOnMap.has(id) ? ' picked' : '') + (joining.includes(id) ? ' joining' : ''));
         one.dataset.at = id;
         if (foldedOnMap.has(id)) one.classList.add('folded'); // gathered into the version being read of an earlier message
         const halo = svg('circle', { cx: X(p), cy: Y(p), r: 6.5 }, 'halo');
@@ -3087,7 +3170,7 @@
         const says = shown(id).content.replace(/\s+/g, ' ');
         title.textContent = (unread.has(id) ? 'new · ' : '') + (says.length > 90 ? says.slice(0, 90) + '…' : says) + ((standing.get(id) || []).length ? ' · someone is here' : '');
         hit.append(title);
-        hit.addEventListener('click', e => (e.shiftKey && settings.xSelect && on.has(id) && !slot ? pick(id) : walk(id, { scroll: true })));
+        hit.addEventListener('click', e => (e.metaKey || e.ctrlKey ? toggleJoin(id) : e.shiftKey && settings.xSelect && on.has(id) && !slot ? pick(id) : walk(id, { scroll: true })));
         one.append(hit, ...marks); // (version marks lie over the hit area, so they can be clicked)
         points.append(one);
       }
@@ -3332,6 +3415,17 @@
 
         const article = el('article', 'node' + (settings.xNav && isCur && !isHead ? ' cur' : '') + (sel.has(node.id) ? ' picked' : '') + (carrying && carried.has(node.id) ? ' carried' : ''));
         article.dataset.place = node.id;
+        const meet = joinsAt(node.id);
+        if (meet) {
+          const row = el('div', 'meet'), by = upOf(node.id), lay = layoutOf();
+          row.append(el('span', '', `${meet.length} lines meet here:`));
+          [...meet].sort((a, b) => (lay.at.get(a)?.x ?? 0) - (lay.at.get(b)?.x ?? 0)).forEach(e => {
+            const words = firstLine(stretchOf(e) ?? e), b = button('link-btn' + (e === by ? ' now' : ''), words.length > 48 ? words.slice(0, 48) + '…' : words, () => { if (e !== by) readJoinBy(node.id, e); });
+            b.title = e === by ? 'the line you are reading above this message' : 'read this line above instead · ← →';
+            row.append(b);
+          });
+          spine.append(row);
+        }
         if (here.length || isCur) article.append(marks(here, '', isCur));
 
         if (editing === node.id) {
@@ -3539,6 +3633,13 @@
         const b = button('candidate' + (cameFrom?.child === child.id ? ' was-here' : ''), shown(child.id).content, () => walk(latestBelow(child.id), { scroll: true }));
         const down = peerPaths.filter(x => x.ids.has(child.id)).map(x => x.p);
         if (down.length) b.append(marks(down));
+        if (joinsAt(child.id)) b.title = 'lines meet here';
+        horizon.append(b);
+      });
+      // (a join that this line arrives at, though it was written under another)
+      if (!slot && head !== null) joinedBelow(head).filter(j => !childrenOf(head).some(c => c.id === j)).forEach(j => {
+        const b = button('candidate', shown(j).content, () => walk(latestBelow(j), { scroll: true }));
+        b.title = 'lines meet here';
         horizon.append(b);
       });
       peers.forEach(p => {
@@ -3562,17 +3663,29 @@
       $('summonBtn').hidden = !(aiReady() && head) || !!slot;
       // A retired line is not written into. Whoever began it can open it again.
       const shut = !slot && settings.xRoom && isRetired(head);
-      document.body.classList.toggle('retired-here', shut);
+      const met = !slot && settings.xRoom && !shut && joinedBelow(head).length > 0; // (a line that has arrived at a join goes on through it)
+      document.body.classList.toggle('retired-here', shut || met);
       const bar = $('retiredBar');
-      bar.hidden = !shut;
+      bar.hidden = !shut && !met;
       bar.replaceChildren();
+      if (met) { const j = joinedBelow(head)[0]; bar.append(el('span', '', 'This line has joined another. It goes on through where they meet; a new one can still be begun from any message in it. '), button('link-btn', 'go on', () => walk(latestBelow(j), { scroll: true }))); }
       if (shut) {
         const note = index().notes?.get(stretchOf(head));
         const words = note && !/^(Retired\.)?$/.test(note.content.trim()) ? note.content.trim() : '';
         bar.append(el('span', '', 'This branch is retired. A new one can still be begun from any message in it.' + (words ? ' Left on closing: ' + words : '')));
         if (beganBy(head) === me) bar.append(button('link-btn', 'reopen', () => { append(head, 'Reopened.', me, { reopen: true }); render(); }));
       }
-      $('retireBtn').hidden = !(head && !slot && settings.xRoom && !shut && beganBy(head) === me);
+      $('retireBtn').hidden = !(head && !slot && settings.xRoom && !shut && !met && beganBy(head) === me);
+      $('joinBtn').hidden = !(head && !slot && settings.xRoom && !shut && !met && index().lines?.size > 1);
+      joining = joining.filter(e => nodes.has(e) && e !== head);
+      const jb = $('joinBar');
+      jb.replaceChildren();
+      jb.hidden = !joining.length || shut || met || !!slot;
+      if (!jb.hidden) {
+        jb.append(el('span', '', 'What you send will be where this line meets: '));
+        joining.forEach(e => { const words = firstLine(stretchOf(e) ?? e); const b = button('link-btn', (words.length > 40 ? words.slice(0, 40) + '…' : words) + ' ×', () => toggleJoin(e)); b.title = 'leave this line out'; jb.append(b, el('span', '', ' ')); });
+        $('replyInput').placeholder = 'Write where these lines meet...';
+      }
       // what I have selected, or am carrying
       const carry = $('carryBar');
       carry.replaceChildren();
@@ -3756,7 +3869,7 @@
     function reply() {
       const content = input.value.trim();
       if (!content) return input.focus();
-      if (!slot && settings.xRoom && isRetired(head)) return;
+      if (!slot && settings.xRoom && (isRetired(head) || joinedBelow(head).length)) return;
       const recorded = takeTrace(composeRecorder);
       const justBefore = settings.xBeside && !settings.xRoom && head !== null && childrenOf(head).some(c => c.author !== me && Date.now() - c.t < 120_000);
       dropWayBack();
@@ -3768,6 +3881,11 @@
         slot = null;
         node = append(from.parent, content, me, { trace: settings.trace ? recorded : undefined, quotes,
           ...(settings.xRoom ? { fork: true, seen: above && above !== (from.parent ? canon(from.parent) : null) ? [above] : [] } : {}) });
+      } else if (joining.length && settings.xRoom) { // where lines meet: written under the end of mine, naming the ends of the others
+        const ends = joining.filter(e => nodes.has(e));
+        joining = [];
+        node = append(head, content, me, { trace: settings.trace ? recorded : undefined, quotes, joins: ends });
+        via.set(node.id, head);
       } else node = append(head, content, me, { trace: settings.trace ? recorded : undefined, quotes, seen: settings.xRoom ? looseEnds(head) : undefined });
       input.value = '';
       keepMyDraft(); // (sent: nothing is left waiting here)
@@ -3804,6 +3922,7 @@
       const re = [...$('retiredBar').querySelectorAll('button')].find(b => b.textContent === 'reopen');
       if (re) { e.preventDefault(); re.click(); } else if (!$('retireBtn').hidden) { e.preventDefault(); $('retireBtn').click(); }
     });
+    $('joinBtn').addEventListener('click', () => openFind(true));
     $('retireBtn').addEventListener('click', () => {
       if (!head || slot || isRetired(head) || beganBy(head) !== me) return;
       append(head, 'Retired.', me, { retire: true, since: stretchOf(head) });

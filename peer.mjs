@@ -213,6 +213,7 @@ function absorb(s, list) {
     if ((Array.isArray(n.saw) && n.saw.length <= 256 && n.saw.every(x => typeof x === 'string' && x.length <= 64))) clean.saw = [...n.saw];
     if (n.ev && fromEvent.has(n)) clean.ev = n.ev;
     if ((Array.isArray(n.folds) && n.folds.length <= 32 && n.folds.every(x => typeof x === 'string' && x.length <= 64))) clean.folds = [...n.folds];
+    if (Array.isArray(n.joins) && n.joins.length <= 8 && n.joins.every(x => typeof x === 'string' && x.length <= 64)) clean.joins = [...n.joins];
     if (n.retire === true) clean.retire = true;
     if (n.retire === true && typeof n.since === 'string' && n.since.length <= 64) clean.since = n.since;
     if (n.reopen === true) clean.reopen = true;
@@ -703,7 +704,8 @@ function news(s, hits) {
       return `[${short(place)}] has been revised in place and now reads: ${n.content}`;
     }
     const parent = upOf(s, n.id);
-    const rel = n.fork ? `a fork: starts a line of its own, leaving from [${parent ? short(parent) : 'the start'}]`
+    const rel = n.joins && n.joins.length ? `a join: the lines ending at ${[parent, ...n.joins.map(j => canon(s, j))].filter(Boolean).map(e => '[' + short(e) + ']').join(' and ')} meet at this message`
+      : n.fork ? `a fork: starts a line of its own, leaving from [${parent ? short(parent) : 'the start'}]`
       : n.seen !== undefined ? (parent === s.head ? 'next in the line where you stand' : `written into its line, after [${parent ? short(parent) : 'the start'}]`)
       : parent === s.head ? 'replying to where you stand'
       : `replying to [${parent ? short(parent) : 'the start'}]`;

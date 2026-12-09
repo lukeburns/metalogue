@@ -85,3 +85,23 @@ test('headsOf names what nothing else points back to, and a message that saw the
   nodes.set('n1', msg('n1', 'f2', A, { seen: [], saw: headsOf(nodes) }));
   assert.deepEqual(headsOf(nodes), ['n1']);
 });
+
+test('a join names every line that arrives at it, whichever it was written under', () => {
+  clock = 1000;
+  const base = [msg('a1', null, A), msg('a2', 'a1', B, { seen: [] }), msg('f1', 'a1', B, { fork: true, seen: [] }), msg('f2', 'f1', A, { seen: [] })];
+  const under = (p, other) => read(new Map([...base, { ...msg('j', p, A, { joins: [other] }), t: 5000 }, { ...msg('k', 'j', B, { seen: [] }), t: 6000 }].map(n => [n.id, n])), () => 'ok');
+  const one = under('a2', 'f2'), two = under('f2', 'a2');
+  assert.deepEqual([...one.joins.get('j')].sort(), ['a2', 'f2']);
+  assert.deepEqual([...two.joins.get('j')].sort(), ['a2', 'f2']);
+  assert.deepEqual(one.joined.get('f2'), ['j']);
+  assert.deepEqual(one.joined.get('a2'), ['j']);
+  assert.equal(one.lineOf.get('j'), 'j'); // a line of its own
+  assert.equal(one.lineOf.get('k'), 'j');
+  assert.equal(one.cont.get('a2'), undefined); // the lines that meet end where they ended
+});
+
+test('a join that names only its own line, or something below itself, is an ordinary message', () => {
+  clock = 1000;
+  const x = read(new Map([msg('a1', null, A), msg('j', 'a1', A, { joins: ['a1'] }), msg('j2', 'j', A, { joins: ['k'] }), msg('k', 'j2', B, { seen: [] })].map(n => [n.id, n])), () => 'ok');
+  assert.equal(x.joins.size, 0);
+});

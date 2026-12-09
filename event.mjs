@@ -89,6 +89,7 @@ export function eventOf(node, pubkey) {
   if (node.fork) add('fork');
   for (const q of node.quotes || []) add('quote', ref(q.id), q.text);
   if (node.folds) add('folds', ...refs(node.folds));
+  if (node.joins && node.joins.length) add('joins', ...refs(node.joins));
   if (node.author.endsWith(AI_SUFFIX)) add('ai');
   if (node.of !== undefined) add('of', node.of);
   if (node.retire) node.since === undefined ? add('retire') : add('retire', ref(node.since));
@@ -117,6 +118,7 @@ export function nodeOf(ev, author) {
   if (tag('fork')) n.fork = true;
   if (all('quote').length) n.quotes = all('quote').slice(0, 12).map(t => ({ id: unref(t[1]), text: t[2] ?? '' }));
   if (tag('folds')) n.folds = ids(tag('folds')).slice(0, 32);
+  if (tag('joins')) n.joins = ids(tag('joins')).slice(0, 8);
   if (tag('of')) n.of = tag('of')[1];
   if (ev.kind === KIND.mark) {
     const r = tag('retire'), m = tag('move'), v = tag('vouch');

@@ -86,7 +86,7 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
   const par = n => n.parent === null ? null : at(n.parent);
   const starts = n => {
     const p = par(n);
-    if (p === null || !nodes.has(p) || n.fork) return true;
+    if (p === null || !nodes.has(p) || n.fork || (n.joins && n.joins.length)) return true; // (a join is a line of its own, begun where others end)
     if (n.seen !== undefined) return false;
     // written before rooms, or by a page without them: the first reply goes on, the rest are lines of their own
     return (kids.get(p) || []).find(k => k.seen === undefined && !k.fork) !== n;
@@ -192,6 +192,21 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
     movedFrom.set(run[0].id, prev);
     wire();
   }
+  // Joins. A message may say that several lines arrive at it: the one it was written under and
+  // those it names in `joins`. The fact is symmetric: none of them is the main one. The tree the
+  // rest is drawn from still hangs it under one of them (the one it was written under); `joins`
+  // gives them all, and `joined` gives, for a message, the joins that others' lines and its own
+  // arrive at from it. Which of them a reader came by is the reader's own affair.
+  const joins = new Map(), joined = new Map();
+  for (const n of places) {
+    if (!n.joins || !n.joins.length) continue;
+    const ends = [...new Set([par(n), ...n.joins.map(at)])].filter(e => e && e !== n.id && nodes.has(e));
+    let loop = false; // (nothing may arrive at a join from below it)
+    for (const e of ends) for (let c = e, hops = 0; c && hops < 10000; c = up.get(c) ?? null, hops++) if (c === n.id) { loop = true; break; }
+    if (ends.length < 2 || loop) continue;
+    joins.set(n.id, ends);
+    for (const e of ends) { if (!joined.has(e)) joined.set(e, []); joined.get(e).push(n.id); }
+  }
   const closed = new Map(); // line -> { from, note }: where its retired stretch begins
   // A thread is closed while some closing of it stands: one made by someone who may, and not
   // seen by an opening from someone who may. So an opening undoes exactly the closings its
@@ -229,5 +244,5 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
     || (cont.get(u) === a.id ? -1 : cont.get(u) === b.id ? 1 : 0) || a.t - b.t);
   // whether a thread is closed at this message, and if so who may open it
   const shut = id => { const list = lines.get(lineOf.get(id)), was = list && closed.get(list); return was && shutAt.has(id) ? { mine: who => may(who, list, was.from, list.length), by: list[was.from].author } : null; };
-  return { canonOf, versions, kids: vkids, up, cont, lineOf, lines, before, retired, shutAt, startOf, may, notes, gone, aside, vouched, cuts, movedFrom, shut };
+  return { canonOf, versions, kids: vkids, up, cont, lineOf, lines, before, retired, shutAt, startOf, may, notes, gone, aside, vouched, cuts, movedFrom, shut, joins, joined };
 }
