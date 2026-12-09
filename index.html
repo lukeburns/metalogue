@@ -606,6 +606,16 @@
     @media (max-width: 900px) { body.staging { padding-right: 0; } .stage { width: 100vw; top: 45vh; border-left: 0; border-top: 1px solid var(--muted); } }
     .stage-bar { display: flex; align-items: baseline; gap: 0.8rem; padding: 0.45rem 0.8rem; font-size: 0.78rem; color: var(--muted); border-bottom: 1px solid var(--muted); }
     .stage-gap { flex: 1; }
+    .stage-bar button:disabled { opacity: 0.3; cursor: default; }
+    .stage-tabs { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; padding: 0.35rem 0.8rem; font-size: 0.78rem; border-bottom: 1px solid var(--muted); }
+    .stage-tabs button { font: inherit; background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; }
+    .stage-tabs button.on { color: inherit; text-decoration: underline; }
+    .stage-tabs button.changed::after { content: ' •'; color: var(--now); }
+    .stage-tabs button.gone { text-decoration: line-through; cursor: default; }
+    .stage-source { flex: 1; margin: 0; padding: 0.6rem 0; overflow: auto; font: 0.76rem/1.5 ui-monospace, Menlo, monospace; white-space: pre; tab-size: 2; }
+    .stage-source[hidden], .stage iframe[hidden] { display: none; }
+    .stage-source span { display: block; padding: 0 0.8rem; min-height: 1.5em; }
+    .stage-source span.new { background: color-mix(in srgb, var(--now) 16%, transparent); }
     .stage iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 
     /* ==================== THE INPUT ==================== */
@@ -798,6 +808,7 @@
         <button type="button" id="retireBtn" class="link-btn" hidden title="close this branch: nothing more is written into it, and it is set aside at the right of the map. It can be reopened. Leaves no message. · ⌘⌫ when the reply box is empty">retire this branch</button>
         <button type="button" id="joinBtn" class="link-btn" hidden title="bring another line to meet this one: choose it, then write the message where they meet. Or ⌘-click a line on the map. · ⌘J">join…</button>
         <button type="button" id="summonBtn" class="link-btn" hidden>summon ai here</button>
+        <button type="button" id="pageBtn" class="link-btn" title="the page written on this line: run it, read its files, step through its versions" hidden>page</button>
         <button type="button" id="appendBtn" class="link-btn">Append</button>
       </div>
     </section>
@@ -805,7 +816,9 @@
 
   <div id="tasks" class="tasks" hidden></div>
   <aside id="stage" class="stage" hidden>
-    <div class="stage-bar"><span id="stageTitle"></span><span class="stage-gap"></span><button type="button" id="stageReload" class="link-btn" title="run it again from the start">run again</button><button type="button" id="stageShut" class="link-btn">close</button></div>
+    <div class="stage-bar"><button type="button" id="stagePrev" class="link-btn" title="the version before">‹</button><span id="stageTitle"></span><button type="button" id="stageNext" class="link-btn" title="the version after">›</button><button type="button" id="stageUse" class="link-btn" title="make this the version read in the dialogue, and the one my AI works from" hidden>read this one</button><span class="stage-gap"></span><button type="button" id="stageReload" class="link-btn" title="run it again from the start">run again</button><button type="button" id="stageShut" class="link-btn">close</button></div>
+    <div id="stageTabs" class="stage-tabs"></div>
+    <pre id="stageSource" class="stage-source" hidden></pre>
     <iframe id="stageFrame" sandbox="allow-scripts allow-modals allow-forms" title="a page written in this dialogue"></iframe>
   </aside>
 
@@ -2704,13 +2717,42 @@
     const isPage = text => filesIn(text).has('index.html');
     // The page as it is run: index.html, with the files it names beside it put in where it names them.
     // (The frame is sealed and has no address to fetch them from, so this is all the serving there is.)
+    // A page is served from its files: what index.html names among them is put in its place
+    // (a stylesheet, a script, a picture, a link), and a fetch for one of them from the page's own
+    // script is answered with it. Anything else goes to the network as it would anywhere.
+    const TYPES = { html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json', txt: 'text/plain', svg: 'image/svg+xml', md: 'text/markdown' };
     function servedFiles(files, first = '') {
       const safe = body => body.replace(/<\/(script|style)/gi, '<\\/$1');
+      const url = name => `data:${TYPES[name.split('.').pop()] || 'text/plain'};charset=utf-8,` + encodeURIComponent(files.get(name));
+      const answer = '<script>(()=>{const F=' + JSON.stringify(Object.fromEntries(files)).replace(/</g, '\\u003c') + ',T=' + JSON.stringify(TYPES)
+        + ',f=window.fetch;window.fetch=(u,o)=>{const n=String(u&&u.url||u).replace(/^\\.?\\//,"");return Object.hasOwn(F,n)?Promise.resolve(new Response(F[n],{headers:{"content-type":T[n.split(".").pop()]||"text/plain"}})):f(u,o)}})()<\/script>';
       return (files.get('index.html') || '')
         .replace(/<link\b[^>]*\bhref=["']?\.?\/?([\w.-]+)["']?[^>]*>/gi, (all, name) => files.has(name) ? '<style>\n' + safe(files.get(name)) + '\n</style>' : all)
         .replace(/<script\b[^>]*\bsrc=["']?\.?\/?([\w.-]+)["']?[^>]*>(\s*<\/script>)?/gi, (all, name) => files.has(name) ? '<script>\n' + safe(files.get(name)) + '\n<\/script>' : all) // (a script tag left open is closed: a small model forgets)
-        .replace(/^(\s*<!doctype[^>]*>)?/i, m => (m || '') + first);
+        .replace(/\b(src|href)=(["'])\.?\/?([\w-]+\.\w+)\2/gi, (all, attr, q, name) => files.has(name) && name !== 'index.html' ? `${attr}=${q}${url(name)}${q}` : all)
+        .replace(/^(\s*<!doctype[^>]*>)?/i, m => (m || '') + first + (files.size > 1 ? answer : ''));
     }
+    // A page's files as a log (a LogVfs): every version of its message, oldest first, written into
+    // it, so that any version is the log read up to a mark, and what a version changed is the
+    // events that carry its name. Built from the dialogue and kept only while the versions are the same.
+    const pageLogs = new Map(); // place -> { key, log, marks: version id -> how long the log was once it was in }
+    function pageFs(place) {
+      const list = versionsOf(place).filter(v => isPage(v.content)), key = list.map(v => v.id).join();
+      const had = pageLogs.get(place);
+      if (had && had.key === key) return had;
+      const log = new LogVfs(), marks = new Map();
+      let before = new Map();
+      for (const v of list) {
+        const files = filesIn(v.content), meta = { version: v.id, by: v.author };
+        for (const name of before.keys()) if (!files.has(name)) log.removeFile('/page/' + name, meta);
+        for (const [name, body] of files) log.writeFile('/page/' + name, body, meta);
+        before = files; marks.set(v.id, log.length);
+      }
+      const made = { key, log, marks, list };
+      pageLogs.set(place, made);
+      return made;
+    }
+    const filesOf = view => new Map(view.readDir('/page').sort((a, b) => (b === 'index.html') - (a === 'index.html') || a.localeCompare(b)).map(name => [name, view.readFile('/page/' + name)]));
     const served = text => servedFiles(filesIn(text));
     // Running a page to see whether it works: loaded out of sight in a sealed frame, with a few
     // lines put in ahead of it that listen for what goes wrong and, once it has settled, say what
@@ -2759,6 +2801,8 @@
       return { ok: code === 0, said };
     }
     let staged = null; // the place whose page is running at the right
+    // The page on the line I am reading: the nearest message above that is one.
+    function linePage() { return head ? [...lineage(head)].reverse().find(n => isPage(shown(n.id).content))?.id || null : null; }
     // The browser's own model does not only reply. Summoned, it is shown the line in outline (each
     // message's id, whose it is and how it begins), the last few in full, and what page there is;
     // and each turn it does one thing, said as one JSON object: read a message or a file, write
@@ -2879,15 +2923,36 @@
       unhear();
       return { text, wrote, lost: wrote && !filesNow().has('index.html') };
     }
+    let stageV = null, stageTab = 'page'; // the version open in the panel (null: the one being read), and what of it is shown: the page running, or one file
     function drawStage() {
       const st = $('stage');
       if (staged && !(nodes.has(staged) && isPage(shown(staged).content))) staged = null;
       st.hidden = !staged;
       document.body.classList.toggle('staging', !!staged);
-      if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } return; }
-      const list = versionsOf(staged), v = shown(staged);
-      $('stageTitle').textContent = list.length > 1 ? `version ${list.indexOf(v) + 1} of ${list.length}` : 'a page';
-      if (st.dataset.v !== v.id) { st.dataset.v = v.id; $('stageFrame').srcdoc = served(v.content); } // (only a change of version runs it again)
+      if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } stageV = null; return; }
+      const fs = pageFs(staged), list = fs.list, reading = shown(staged);
+      const v = list.find(n => n.id === stageV) || (list.includes(reading) ? reading : list[list.length - 1]), i = list.indexOf(v);
+      const files = filesOf(fs.log.asOf(fs.marks.get(v.id)));
+      const events = fs.log.log().filter(e => e.meta.version === v.id);
+      const changed = new Set(i ? events.filter(e => e.bytes !== null).map(e => e.path.slice(6)) : []), gone = events.filter(e => e.bytes === null).map(e => e.path.slice(6));
+      $('stageTitle').textContent = `version ${i + 1} of ${list.length}` + (v === reading ? '' : ' · not the one read');
+      $('stagePrev').disabled = i === 0; $('stageNext').disabled = i === list.length - 1;
+      $('stagePrev').onclick = () => { stageV = list[i - 1].id; render(); };
+      $('stageNext').onclick = () => { stageV = list[i + 1].id; render(); };
+      $('stageUse').hidden = v === reading;
+      $('stageUse').onclick = () => { const at = staged; stageV = null; choose(at, v.id); render(); };
+      if (stageTab !== 'page' && !files.has(stageTab)) stageTab = 'page';
+      const tab = (name, label, cls = '') => button((stageTab === name ? 'on ' : '') + cls, label, () => { stageTab = name; render(); });
+      $('stageTabs').replaceChildren(tab('page', 'running'), ...[...files.keys()].map(name => tab(name, name, changed.has(name) ? 'changed' : '')), ...gone.map(name => Object.assign(el('button', 'gone', name), { disabled: true, title: 'removed in this version' })));
+      const src = $('stageSource'), frame = $('stageFrame');
+      frame.hidden = stageTab !== 'page'; src.hidden = !frame.hidden;
+      if (!src.hidden) {
+        // (a file as it stood in this version; the lines the version before did not have are lit)
+        let was = null;
+        if (i && changed.has(stageTab)) { try { was = new Set(fs.log.asOf(fs.marks.get(list[i - 1].id)).readFile('/page/' + stageTab).split('\n')); } catch { was = new Set(); } }
+        src.replaceChildren(...files.get(stageTab).split('\n').map(line => el('span', was && !was.has(line) ? 'new' : '', line)));
+      }
+      if (st.dataset.v !== v.id) { st.dataset.v = v.id; frame.srcdoc = servedFiles(files); } // (only a change of version runs it again)
     }
     // (`beside`: the reply is to stand beside this message, as a line of its own, not after the end of mine)
     async function summon(parentId, beside = null) {
@@ -2918,7 +2983,7 @@
             const v = append(nodes.get(at).parent, bundle.slice(0, 40_000), myAI(), { revises: was.id, over: was.sig });
             lastV = v.id;
             if (shown(at).id !== v.id) chosen.set(at, v.id); // (I asked for the change: I read it, though a version of my own would otherwise come first)
-            staged = at;
+            staged = at; stageV = null;
           } else {
             reply = from ? append(from.parent, bundle.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {})
               : append(parentId, bundle.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
@@ -4125,6 +4190,8 @@
       $('replyInput').placeholder = slot ? 'Begin another line here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
       $('summonBtn').hidden = !(aiReady() && head) || (!!slot && !(nodes.has(slot.from) && upOf(slot.from)));
       $('summonBtn').textContent = settings.kind === 'nano' ? 'summon nano' : 'summon ai here';
+      const pg = linePage();
+      $('pageBtn').hidden = !pg; $('pageBtn').textContent = pg && staged === pg ? 'close page' : 'page';
       drawStage();
       // A retired line is not written into. Whoever began it can open it again.
       const shut = !slot && settings.xRoom && isRetired(head);
@@ -4478,6 +4545,7 @@
     $('appendBtn').addEventListener('click', reply);
     // (while I am beginning a line beside a message, the AI is asked for one there too: another answer to what that message answers)
     $('stageShut').addEventListener('click', () => { staged = null; render(); });
+    $('pageBtn').addEventListener('click', () => { const pg = linePage(); staged = staged === pg ? null : pg; stageV = null; render(); });
     $('stageReload').addEventListener('click', () => { const f = $('stageFrame'), d = f.srcdoc; f.srcdoc = ''; requestAnimationFrame(() => { f.srcdoc = d; }); });
     $('summonBtn').addEventListener('click', () => slot ? summon(upOf(slot.from), slot.from) : summon(head));
 
@@ -4910,6 +4978,7 @@
         if (kept && kept.path === location.pathname) {
           if (kept.draft) { input.value = kept.draft; autoResize(); input.setSelectionRange(kept.caret, kept.caret); if (Array.isArray(kept.events) && kept.events.length) composeRecorder.resume(kept.events); }
           if (Array.isArray(kept.quoting)) { quoting = kept.quoting.filter(q => q && nodes.has(q.id)); autoResize(); }
+          if (kept.staged && nodes.has(kept.staged)) { staged = kept.staged; stageV = kept.stageV || null; stageTab = kept.stageTab || 'page'; render(); }
           if (kept.slot && nodes.has(kept.slot.from) && settings.xNav) { slot = kept.slot; publishPresence(); render(); }
           requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, kept.y)));
         }
@@ -4924,7 +4993,7 @@
           if (editing || $('settings').open || finding || asking) return setTimeout(go, 1000); // not in the middle of a change, a search, or a note to my assistant
           if (pending.size && Date.now() - asked < 180_000) return setTimeout(go, 1000); // nor while my AI is at work on a reply: a reload would cut it off (held for three minutes at most)
           if (tasks.some(t => t.answer === undefined && Date.now() - t.t < 90_000)) return setTimeout(go, 1000); // nor while a request is freshly out (one never answered does not hold the page for good)
-          try { sessionStorage.setItem(KEPT, JSON.stringify({ path: location.pathname, draft: input.value, caret: input.selectionEnd, y: scrollY, slot, quoting, events: composeRecorder.session().events.slice(-20000) })); } catch {}
+          try { sessionStorage.setItem(KEPT, JSON.stringify({ path: location.pathname, draft: input.value, caret: input.selectionEnd, y: scrollY, slot, quoting, staged, stageV, stageTab, events: composeRecorder.session().events.slice(-20000) })); } catch {}
           location.reload();
         };
         go();
