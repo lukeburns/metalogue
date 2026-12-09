@@ -2334,7 +2334,9 @@
         frame.srcdoc = `<!doctype html><script type="module">
           let open = null, waiting = null;
           addEventListener('message', e => {
-            if (e.source !== parent || typeof e.data?.link !== 'string') return;
+            if (e.source !== parent) return;
+            if (typeof e.data?.leave === 'string') { waiting = { link: '', t: Date.now(), leave: e.data.leave, lt: Date.now() }; if (open) open.set(waiting); return; }
+            if (typeof e.data?.link !== 'string') return;
             waiting = { link: e.data.link, t: waiting && waiting.link === e.data.link ? waiting.t : Date.now(), knocks: e.data.knocks || [], names: e.data.names || {} };
             if (open) open.set(waiting);
           });
@@ -4031,7 +4033,7 @@
       const priv = privs[ROOM], mineOnly0 = !!priv && (priv.mine || ((priv.with || []).length > 0 && (priv.with || []).every(id => (settings.vouched || []).includes(id))));
       const assistIn = !noassist[ROOM];
       const who = priv ? (mineOnly0 ? (assistIn && (priv.with || []).length ? 'only me and my assistant' : 'only me') : (priv.with || []).length === 1 ? 'only the two of us' : `only ${(priv.with || []).length + 1} named`) : 'anyone with the link';
-      $('keepBtn').textContent = `${who}${!assistIn && !mineOnly0 && settings.follow ? ', without my assistant' : ''} · ${['our browsers', ...now.map(relayName)].join(' + ')}`; // (the two answers: who can read it, where it is kept)
+      $('keepBtn').textContent = `${who}${!assistIn && !mineOnly0 && settings.follow ? ', my assistant not brought' : ''} · ${['our browsers', ...now.map(relayName)].join(' + ')}`; // (the two answers: who can read it, where it is kept)
       { const fresh = HOME && !nodes.size;
         $('keepLink').checked = !priv;
         $('keepMine').checked = mineOnly0;
@@ -4137,6 +4139,8 @@
       if (fresh) { settings.withAssist = on; store.set('dialogue:settings', settings); }
       const p = privs[ROOM];
       if (p) { const mine = keyedAssistants(); p.with = on ? [...new Set([...(p.with || []), ...mine])] : (p.with || []).filter(id => !mine.includes(id)); keepPrivs(); if (on && !fresh) knockAll?.(); }
+      // (unticked on a dialogue it may be standing in: it is asked to leave, over the channel that brought it)
+      if (!on && !fresh && lobby) lobby.frame.contentWindow?.postMessage({ leave: ROOM }, '*');
       beFollowed();
       drawKeep();
     });

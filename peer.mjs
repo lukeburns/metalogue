@@ -851,6 +851,8 @@ async function follow(secret) {
     // (only a holder of the follow link is in the lobby: a key sealed to me there is from the person I follow)
     if (m && m.names && typeof m.names === 'object') remember({ names: m.names }); // what the person I follow calls their dialogues
     for (const d of (m && Array.isArray(m.knocks) ? m.knocks : [])) await takeKnock(d);
+    // (the person I follow has said this dialogue is to be without me: I go, and a restart does not bring me back)
+    if (m && typeof m.leave === 'string' && session && session.roomId === m.leave) { await leave(); remember({ last: null }); return; }
     if (m && typeof m.link === 'string') arrive(m.link, 'The person you are following opened this dialogue, and you have come in with them.');
   });
   child.on('exit', code => {
