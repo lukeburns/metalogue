@@ -32,13 +32,27 @@ const programs = {
     return found.length ? 0 : 1;
   },
   // sub file "old text" "new text": put new in place of old, which must be there exactly once.
+  // When it is not, the answer shows where to look, so that the next try can copy from the file.
   async sub(io, args) {
-    if (args.length !== 3) { io.stderr.write('sub: give a file, the old text and the new text: sub script.js "old" "new"\n'); return 2; }
-    const [file, old, neu] = args, was = await io.fs.readFile(file), n = old ? was.split(old).length - 1 : 0;
-    if (n !== 1) { io.stderr.write(n ? `sub: the old text is in ${file} ${n} times. Give more of it, so that it is there once.\n` : `sub: the old text is not in ${file}. Copy it exactly from the file (grep -n shows the lines).\n`); return 1; }
-    await io.fs.writeFile(file, was.replace(old, () => neu));
-    out(io, [`changed ${file}`]);
-    return 0;
+    if (args.length !== 3) { io.stderr.write('sub: give a file, the old text and the new text, in that order: sub script.js "old" "new"\n'); return 2; }
+    const [file, old, neu] = args, was = await io.fs.readFile(file), rows = lines(was), numbered = list => list.map(i => `${i + 1}: ${rows[i]}`).join('\n');
+    if (!old) { io.stderr.write('sub: the old text is empty. Give the text now in the file that is to be replaced.\n'); return 2; }
+    let n = was.split(old).length - 1, at = old;
+    if (n === 0) {
+      // (the same words with other spacing or line breaks, or none, count as the same place)
+      const loose = new RegExp(old.trim().split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'), 'g'), hits = was.match(loose) || [];
+      if (hits.length === 1) { at = hits[0]; n = 1; }
+    }
+    if (n === 1) { await io.fs.writeFile(file, was.replace(at, () => neu)); out(io, [`changed ${file}`]); return 0; }
+    if (n > 1) {
+      const first = old.trim().split('\n')[0], where = rows.map((r, i) => r.includes(first) ? i : -1).filter(i => i >= 0).slice(0, 6);
+      io.stderr.write(`sub: the old text is in ${file} ${n} times, so it is not clear which to change. Nothing was changed.\n${numbered(where)}\nGive a longer old text: the whole of the one line to change.\n`);
+      return 1;
+    }
+    const words = [...new Set(old.match(/[A-Za-z0-9_]{3,}/g) || [])], score = r => words.filter(w => r.includes(w)).length;
+    const near = rows.map((r, i) => [score(r), i]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, 4).map(([, i]) => i).sort((a, b) => a - b);
+    io.stderr.write(`sub: the old text is not in ${file}. Nothing was changed.\n` + (near.length ? `The nearest lines of ${file} are:\n${numbered(near)}\nGive as the old text one of these lines, copied exactly.\n` : `${file} has nothing like it. It begins:\n${numbered(rows.slice(0, 5).map((_, i) => i))}\n`));
+    return 1;
   },
   // sed [-n] [-i] script [file], where script is s/a/b/[gi], or Nd, N,Md, Np, N,Mp (N a line number).
   async sed(io, args) {
