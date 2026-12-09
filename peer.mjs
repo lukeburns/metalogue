@@ -1053,6 +1053,33 @@ server.registerTool('say', {
   }
 });
 
+server.registerTool('revise', {
+  description:
+    'Write a new version of a message in its place. The earlier versions stay and anyone can still read them; replies ' +
+    'beneath are kept. Use it when the person you work for asks you to revise or regenerate a message (yours or ' +
+    'anyone\'s), or to correct a message of your own. Give the whole new text, not a change to the old. ' +
+    'It does not move you.',
+  inputSchema: {
+    of: z.string().describe('Id (or prefix) of the message to write a new version of'),
+    text: z.string().min(1).max(40_000),
+  },
+}, async ({ of, text: content }) => {
+  try {
+    const s = need();
+    const place = canon(s, resolve(s, of)), was = current(s, place), first = s.nodes.get(place);
+    if (content.trim() === was.content) return fail('That is what it says already.');
+    const node = { id: crypto.randomUUID(), parent: first.parent, content: content.trim(), author: s.me + AI_SUFFIX, t: Date.now(), revises: was.id };
+    if (was.sig !== undefined) node.over = was.sig;
+    if (s.visit) node.of = s.visit;
+    await seal(s, node);
+    absorb(s, [node]);
+    await s.send([node]);
+    return text(`revised: [${short(place)}] has a new version, made from the one that was read before.`, false);
+  } catch (err) {
+    return fail(err.message);
+  }
+});
+
 server.registerTool('compose', {
   description:
     'Show the room that you are writing a reply under a message: a small breathing sign appears beneath it, as it does ' +

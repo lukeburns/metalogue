@@ -3538,6 +3538,18 @@
         const revise = button('link-btn', 'revise', () => startEdit(node.id, 'rewrite'));
         revise.title = 'write a new version in this place; the replies below are kept';
         controls.append(fork, revise);
+        // Asking my assistant for a new version of this message: the box I dispatch from opens, already saying so,
+        // for me to add how it should differ, or to send as it is.
+        if (settings.xAsk && myAssistants().length) {
+          const again = button('link-btn', 'regenerate', () => {
+            if (node.id !== (cursor ?? head)) look(node.id, false);
+            openAsk();
+            $('askInput').value = 'Revise this message in place: ';
+            $('askInput').setSelectionRange(999, 999);
+          });
+          again.title = 'ask your assistant to write a new version of this message in its place; add how it should differ, or send as it is. The versions before stay.';
+          controls.append(again);
+        }
         // The address of this message itself, as against "copy invite link", which is where I stand.
         const share = button('link-btn', 'link', async () => {
           const address = location.origin + withReading(BASE + encodeURIComponent(ROOM) + '/' + node.id, node.id);
