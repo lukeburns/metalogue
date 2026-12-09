@@ -596,6 +596,19 @@
     }
     .pending > .dot { vertical-align: middle; margin-right: 0.6rem; }
     @keyframes breathe { 50% { opacity: 0.35; } }
+    /* A page written as a message (a trial): in the line it is a card; it runs in a panel at the right, sealed from this page. */
+    .page-card { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+    .page-card .page-open { font: inherit; padding: 0.35rem 0.7rem; border: 1px solid var(--muted); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+    .page-card .page-open.on { border-color: var(--now); color: var(--now); }
+    .page-card .page-size { color: var(--muted); font-size: 0.74rem; }
+    .page-ask { font: inherit; font-size: 0.8rem; padding: 0.15rem 0.4rem; border: 1px solid var(--muted); border-radius: 4px; background: transparent; color: inherit; width: 16rem; max-width: 60vw; }
+    .stage { position: fixed; top: 0; right: 0; bottom: 0; width: min(46vw, 680px); z-index: 30; display: flex; flex-direction: column; background: var(--bg, Canvas); border-left: 1px solid var(--muted); box-shadow: -6px 0 24px rgb(0 0 0 / 0.12); }
+    .stage[hidden] { display: none; }
+    body.staging { padding-right: min(46vw, 680px); } /* (the dialogue makes room for it) */
+    @media (max-width: 900px) { body.staging { padding-right: 0; } .stage { width: 100vw; top: 45vh; border-left: 0; border-top: 1px solid var(--muted); } }
+    .stage-bar { display: flex; align-items: baseline; gap: 0.8rem; padding: 0.45rem 0.8rem; font-size: 0.78rem; color: var(--muted); border-bottom: 1px solid var(--muted); }
+    .stage-gap { flex: 1; }
+    .stage iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 
     /* ==================== THE INPUT ==================== */
     /* the reply box stays at the foot of the screen; the dialogue scrolls behind it */
@@ -786,6 +799,7 @@
         <span id="notice" class="notice"></span>
         <button type="button" id="retireBtn" class="link-btn" hidden title="close this branch: nothing more is written into it, and it is set aside at the right of the map. It can be reopened. Leaves no message. · ⌘⌫ when the reply box is empty">retire this branch</button>
         <button type="button" id="joinBtn" class="link-btn" hidden title="bring another line to meet this one: choose it, then write the message where they meet. Or ⌘-click a line on the map. · ⌘J">join…</button>
+        <button type="button" id="buildBtn" class="link-btn" hidden title="ask your AI for a small page that does what the message at the end of this line says; it is written as a message, and runs beside the dialogue">build this</button>
         <button type="button" id="summonBtn" class="link-btn" hidden>summon ai here</button>
         <button type="button" id="appendBtn" class="link-btn">Append</button>
       </div>
@@ -793,6 +807,10 @@
   </main>
 
   <div id="tasks" class="tasks" hidden></div>
+  <aside id="stage" class="stage" hidden>
+    <div class="stage-bar"><span id="stageTitle"></span><span class="stage-gap"></span><button type="button" id="stageReload" class="link-btn" title="run it again from the start">run again</button><button type="button" id="stageShut" class="link-btn">close</button></div>
+    <iframe id="stageFrame" sandbox="allow-scripts" title="a page written in this dialogue"></iframe>
+  </aside>
 
   <div id="asker" class="finder" hidden>
     <input id="askInput" type="text" placeholder="Dispatch to your assistant: find a branch, tidy something…" autocomplete="off" spellcheck="false" />
@@ -2071,6 +2089,11 @@
           cut.textContent = run.text;
           div.append(cut);
         }
+      } else if (isPage(version.content)) {
+        // (a page: not read as text here; it runs beside the dialogue, and "revise" shows what it is made of)
+        div.classList.add('page-card');
+        const open = button('page-open' + (staged === place ? ' on' : ''), staged === place ? 'page · running at the right' : 'page · run it', () => { staged = staged === place ? null : place; render(); });
+        div.append(open, el('span', 'page-size', `${version.content.split('\n').length} lines · ${version.content.length} characters`));
       } else {
         div.append(quoted(version.content, version.quotes));
       }
@@ -2565,14 +2588,14 @@
     // The browser's own model. Everything, what goes in and what it writes, shares one small
     // window (some 9000 tokens), so a long line of conversation is given from as far back as
     // fits with room left to answer: the oldest messages are the ones left out.
-    async function completeBuiltIn(messages, onText) {
+    async function completeBuiltIn(messages, onText, system = settings.system) {
       const LM = builtIn();
       if (!LM) throw new Error('this browser offers no built-in model to a page');
       const out = [{ type: 'text', languages: ['en'] }];
       let kept = messages.slice();
       for (;;) {
         const last = kept[kept.length - 1];
-        const first = { initialPrompts: [...(settings.system ? [{ role: 'system', content: settings.system }] : []), ...kept.slice(0, -1)] };
+        const first = { initialPrompts: [...(system ? [{ role: 'system', content: system }] : []), ...kept.slice(0, -1)] };
         let session = null, full = false;
         try {
           try { session = await LM.create({ ...first, expectedOutputs: out }); }
@@ -2599,8 +2622,8 @@
       }
     }
 
-    async function complete(messages, onText) {
-      if (settings.kind === 'nano') return completeBuiltIn(messages, onText);
+    async function complete(messages, onText, system = settings.system) {
+      if (settings.kind === 'nano') return completeBuiltIn(messages, onText, system);
       if (settings.kind === 'anthropic') {
         const res = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
@@ -2610,7 +2633,7 @@
             'anthropic-version': '2023-06-01',
             'anthropic-dangerous-direct-browser-access': 'true',
           },
-          body: JSON.stringify({ model: settings.model, max_tokens: 2048, system: settings.system, messages }),
+          body: JSON.stringify({ model: settings.model, max_tokens: system === settings.system ? 2048 : 8192, system, messages }),
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body?.error?.message || `HTTP ${res.status}`);
@@ -2625,7 +2648,7 @@
         },
         body: JSON.stringify({
           model: settings.model,
-          messages: [{ role: 'system', content: settings.system }, ...messages],
+          messages: [{ role: 'system', content: system }, ...messages],
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -2650,6 +2673,57 @@
       }
       drawWriting(aiDraft.el, aiDraft.caret, { v: text, s: text.length, e: text.length, dir: 'none' });
       if (!aiDraft.el.isConnected) render();
+    }
+    // A page (a trial). A message whose whole text is an HTML document is a small thing that
+    // runs: shown in a panel at the right, in a frame sealed from this page (it may run scripts,
+    // and can reach nothing of the dialogue, this browser's storage or my keys). It is a message
+    // like any other, so it is revised like any other, by hand or by an AI, and every version is kept.
+    const isPage = text => /^\s*(<!doctype html|<html[\s>])/i.test(text || '');
+    let staged = null; // the place whose page is running at the right
+    const PAGE_SYSTEM = 'You write one small, complete, self-contained HTML file: its styles in a <style> element, its scripts in a <script> element, nothing loaded from anywhere else. Reply with the whole file and nothing else: begin with <!doctype html>, end with </html>, no explanation, no code fences. Keep it short.';
+    function pageIn(text) {
+      const a = text.search(/<!doctype html|<html[\s>]/i), b = text.toLowerCase().lastIndexOf('</html>');
+      return a < 0 ? '' : (b > a ? text.slice(a, b + 7) : text.slice(a).replace(/\n?```\s*$/, '')).trim();
+    }
+    function drawStage() {
+      const st = $('stage');
+      if (staged && !(nodes.has(staged) && isPage(shown(staged).content))) staged = null;
+      st.hidden = !staged;
+      document.body.classList.toggle('staging', !!staged);
+      if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } return; }
+      const list = versionsOf(staged), v = shown(staged);
+      $('stageTitle').textContent = list.length > 1 ? `version ${list.indexOf(v) + 1} of ${list.length}` : 'a page';
+      if (st.dataset.v !== v.id) { st.dataset.v = v.id; $('stageFrame').srcdoc = v.content; } // (only a change of version runs it again)
+    }
+    // Ask my AI for a page: a new one that does what the message at `parentId` says, or, with
+    // `place`, a new version of the page there, changed as `ask` says.
+    async function build(parentId, place = null, ask = '') {
+      if (!aiReady() || !nodes.has(parentId)) return;
+      const was = place ? shown(place) : null;
+      const words = was ? 'The file as it is:\n\n' + was.content + '\n\nChange it so that: ' + ask
+        : 'Make a page for this:\n\n' + shown(parentId).content;
+      pending.set(parentId, (pending.get(parentId) || 0) + 1);
+      notice = '';
+      publishPresence();
+      render();
+      const mine = gen;
+      let made = null;
+      try {
+        const text = await complete([{ role: 'user', content: words }], t => { if (mine === gen) showWriting(parentId, t); }, PAGE_SYSTEM).finally(() => writingNow.delete(parentId));
+        if (mine !== gen) return;
+        const page = pageIn(text || '');
+        if (!page) notice = 'your ai did not write a page';
+        else if (was) made = append(nodes.get(place).parent, page.slice(0, 40_000), myAI(), { revises: was.id, over: was.sig });
+        else made = append(parentId, page.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
+      } catch (err) {
+        if (mine !== gen) return;
+        notice = `your ai: ${err.message}`.slice(0, 160);
+      }
+      const left = pending.get(parentId) - 1;
+      if (left > 0) pending.set(parentId, left); else pending.delete(parentId);
+      publishPresence();
+      if (made) { staged = place || made.id; if (!place && head === parentId) { setHead(made.id, { scroll: true }); return; } }
+      render();
     }
     // (`beside`: the reply is to stand beside this message, as a line of its own, not after the end of mine)
     async function summon(parentId, beside = null) {
@@ -3715,6 +3789,24 @@
         const revise = button('link-btn', 'revise', () => startEdit(node.id, 'rewrite'));
         revise.title = 'write a new version in this place; the replies below are kept';
         controls.append(fork, revise);
+        // A page can be changed by asking: what should be different is typed here, and my AI writes the next version.
+        if (isPage(shown(node.id).content) && aiReady()) {
+          const change = button('link-btn', settings.kind === 'nano' ? 'ask nano to change it' : 'ask ai to change it', () => {
+            const box = el('input', 'page-ask');
+            box.type = 'text';
+            box.placeholder = 'what should be different? Enter to send';
+            box.addEventListener('keydown', e => {
+              e.stopPropagation();
+              if (e.key === 'Escape') { render(); return; }
+              if (e.key !== 'Enter' || !box.value.trim()) return;
+              e.preventDefault();
+              build(upOf(node.id) ?? node.id, node.id, box.value.trim());
+            });
+            change.replaceWith(box);
+            box.focus();
+          });
+          controls.append(change);
+        }
         // Asking my assistant for a new version of this message: the box I dispatch from opens, already saying so,
         // for me to add how it should differ, or to send as it is.
         if (settings.xAsk && myAssistants().length) {
@@ -3864,6 +3956,8 @@
       $('replyInput').placeholder = slot ? 'Begin another line here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
       $('summonBtn').hidden = !(aiReady() && head) || (!!slot && !(nodes.has(slot.from) && upOf(slot.from)));
       $('summonBtn').textContent = settings.kind === 'nano' ? 'summon nano' : 'summon ai here';
+      $('buildBtn').hidden = !(aiReady() && head) || !!slot || isPage(shown(head).content);
+      drawStage();
       // A retired line is not written into. Whoever began it can open it again.
       const shut = !slot && settings.xRoom && isRetired(head);
       const met = !slot && settings.xRoom && !shut && joinedBelow(head).length > 0; // (a line that has arrived at a join goes on through it)
@@ -4215,6 +4309,9 @@
     });
     $('appendBtn').addEventListener('click', reply);
     // (while I am beginning a line beside a message, the AI is asked for one there too: another answer to what that message answers)
+    $('buildBtn').addEventListener('click', () => build(head));
+    $('stageShut').addEventListener('click', () => { staged = null; render(); });
+    $('stageReload').addEventListener('click', () => { const f = $('stageFrame'), d = f.srcdoc; f.srcdoc = ''; requestAnimationFrame(() => { f.srcdoc = d; }); });
     $('summonBtn').addEventListener('click', () => slot ? summon(upOf(slot.from), slot.from) : summon(head));
 
     // The choice of where a new dialogue is kept, under the box of one not yet begun: a line
