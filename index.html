@@ -3621,7 +3621,8 @@
     function keepMyDraft() {
       if (HOME && !nodes.size) return; // (a dialogue not yet begun has no name to come back to)
       const all = store.get(DRAFTS, {}), text = $('replyInput').value;
-      if (text.trim() && !editing) all[ROOM] = { text, at: slot ? null : (cursor ?? head), slot: slot || null, quoting, t: Date.now() };
+      const events = composeRecorder.session().events; // (how it has been written so far, so the record goes on from here)
+      if (text.trim() && !editing) all[ROOM] = { text, at: slot ? null : (cursor ?? head), slot: slot || null, quoting, t: Date.now(), ...(events.length <= 20000 ? { events } : {}) };
       else delete all[ROOM];
       for (const k of Object.keys(all).sort((a, b) => all[b].t - all[a].t).slice(30)) delete all[k];
       store.set(DRAFTS, all);
@@ -3634,7 +3635,7 @@
       quoting = Array.isArray(d.quoting) ? d.quoting.filter(q => q && nodes.has(q.id)) : [];
       if (d.slot && nodes.has(d.slot.from) && settings.xNav) slot = d.slot;
       else if (d.at && nodes.has(d.at)) { try { walk(canon(d.at)); } catch {} }
-      draftWas = { at: d.at };
+      draftWas = { at: d.at, events: Array.isArray(d.events) ? d.events : null };
     }
     addEventListener('pagehide', () => { try { keepMyDraft(); } catch {} });
     const quoteBtn = button('quote-btn', 'quote', () => {
@@ -4129,7 +4130,7 @@
       input.value = '';
       quoting = [];
       try { bringMyDraft(); } catch {}
-      composeRecorder.start();
+      if (draftWas && draftWas.events) composeRecorder.resume(draftWas.events); else composeRecorder.start();
       autoResize();
       if (push) history.pushState(null, '', (HOME ? BASE : BASE + encodeURIComponent(ROOM) + (VISIT ? '/' + encodeURIComponent(VISIT) : '')) + QUERY);
       tryVisit();
@@ -4223,7 +4224,7 @@
     render();
     toLatest();
     $('replyInput').focus({ preventScroll: true }); // ready to write on opening
-    try { bringMyDraft(); autoResize(); } catch {}
+    try { bringMyDraft(); autoResize(); if (draftWas && draftWas.events) composeRecorder.resume(draftWas.events); } catch {}
     keepFresh();
     connect();
 
@@ -4236,7 +4237,7 @@
         const kept = JSON.parse(sessionStorage.getItem(KEPT) || 'null');
         sessionStorage.removeItem(KEPT);
         if (kept && kept.path === location.pathname) {
-          if (kept.draft) { input.value = kept.draft; autoResize(); input.setSelectionRange(kept.caret, kept.caret); }
+          if (kept.draft) { input.value = kept.draft; autoResize(); input.setSelectionRange(kept.caret, kept.caret); if (Array.isArray(kept.events) && kept.events.length) composeRecorder.resume(kept.events); }
           if (Array.isArray(kept.quoting)) { quoting = kept.quoting.filter(q => q && nodes.has(q.id)); autoResize(); }
           if (kept.slot && nodes.has(kept.slot.from) && settings.xNav) { slot = kept.slot; publishPresence(); render(); }
           requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, kept.y)));
@@ -4250,7 +4251,7 @@
         const go = () => {
           if (editing || $('settings').open || finding || asking) return setTimeout(go, 1000); // not in the middle of a change, a search, or a note to my assistant
           if (tasks.some(t => t.answer === undefined)) return setTimeout(go, 1000); // nor while a request is out
-          try { sessionStorage.setItem(KEPT, JSON.stringify({ path: location.pathname, draft: input.value, caret: input.selectionEnd, y: scrollY, slot, quoting })); } catch {}
+          try { sessionStorage.setItem(KEPT, JSON.stringify({ path: location.pathname, draft: input.value, caret: input.selectionEnd, y: scrollY, slot, quoting, events: composeRecorder.session().events.slice(-20000) })); } catch {}
           location.reload();
         };
         go();

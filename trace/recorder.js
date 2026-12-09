@@ -72,6 +72,20 @@ export function createRecorder({ surface, now = () => performance.now() } = {}) 
       raf = requestAnimationFrame(loop);
     },
 
+    /**
+     * Take up a session that was put down: `earlier` is what had been recorded,
+     * and what is on the surface now is where it had got to. Time runs on from
+     * the last thing recorded; the time away is not part of the writing.
+     */
+    resume(earlier) {
+      cancelAnimationFrame(raf);
+      events = Array.isArray(earlier) ? earlier.slice() : [];
+      last = copyState(surface.read());
+      t0 = now() - (events.length ? events[events.length - 1].t : 0);
+      recording = true;
+      raf = requestAnimationFrame(loop);
+    },
+
     stop() {
       if (!recording) return;
       cancelAnimationFrame(raf);
