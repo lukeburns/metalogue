@@ -3845,6 +3845,7 @@
 
       $('replyInput').placeholder = slot ? 'Begin another line here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
       $('summonBtn').hidden = !(aiReady() && head) || !!slot;
+      $('summonBtn').textContent = settings.kind === 'nano' ? 'summon nano' : 'summon ai here';
       // A retired line is not written into. Whoever began it can open it again.
       const shut = !slot && settings.xRoom && isRetired(head);
       const met = !slot && settings.xRoom && !shut && joinedBelow(head).length > 0; // (a line that has arrived at a join goes on through it)
