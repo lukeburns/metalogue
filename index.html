@@ -828,6 +828,9 @@
       <label class="check"><input type="checkbox" id="x_nav" /> Move through the tree with the arrow keys; the lines beside mine are shown faded, left and right of where they leave (in place of the switcher, the stubs and the columns)</label>
       <label class="check"><input type="checkbox" id="x_author" /> Show whose each message is, in a colour worked out from their key: a rule down its left edge, and its point on the map</label>
       <label class="check"><input type="checkbox" id="x_select" /> Select a run of messages (Shift with up and down, or Shift with a click), and move it: carry it to another message and place it there as a branch</label>
+      <label>Relays that keep my rooms while no one is in them (Nostr relay addresses, wss://…, separated by spaces; empty for none). What they are given is encrypted under the room's address. Takes effect when a room is next opened.
+        <input type="text" id="s_relays" placeholder="none" />
+      </label>
       <label class="check"><input type="checkbox" id="x_home" /> On retiring a branch, go to the leftmost branch still open</label>
       <label class="check"><input type="checkbox" id="x_ask" /> Ask my assistant with Cmd+P: a request sent to it alone, signed, and kept out of the dialogue; it answers the same way, and may offer a place to go</label>
       <label class="check"><input type="checkbox" id="x_find" /> Find with Cmd+L (or Cmd+K): type to narrow to the branches and messages holding those words, lit on the map; Enter goes there</label>
@@ -851,8 +854,9 @@
     import { createScrubber } from './trace/scrubber.js';
     import { signNode, check, keyOf, wellSigned } from './sign.mjs';
     import { read, headsOf } from './reading.mjs';
-    import { eventOf, nodeOf, isEvent, E } from './event.mjs';
+    import { eventOf, nodeOf, isEvent, E, KIND } from './event.mjs';
     import { userIdOf } from './sign.mjs';
+    import { roomKeys, hold } from './hold.mjs';
 
     // ───────────────────────── the tree ─────────────────────────
     // Append-only set of immutable nodes: { id, parent, content, author, t, revises?, trace? }
@@ -925,7 +929,7 @@
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
       store.get('dialogue:settings', {})
     );
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
@@ -1898,7 +1902,14 @@
     let sendDraftTo = null;
     let netState = 'connecting';
 
+    // The relays keeping this room, if any (see hold.mjs). They are given the events I hold, and the bindings of their keys.
+    let held = null;
+    const heldEvents = list => {
+      const evs = list.filter(n => n.ev && n.ev.sig).map(n => n.ev);
+      return [...new Set(evs.map(e => e.pubkey))].map(k => binds.get(k)?.ev).filter(Boolean).concat(evs);
+    };
     function broadcast(list, target) {
+      if (held && !target) held.put(heldEvents(list));
       if (!sendNodes) return;
       sendNodes(wrap(list), target ? { target } : undefined).catch(() => {});
     }
@@ -2022,19 +2033,42 @@
         const cursorAction = r.makeAction('cursor');
         sendCursor = data => { try { Promise.resolve(cursorAction.send(into(data))).catch(() => {}); } catch {} };
         cursorAction.onMessage((data, { userId }) => { if (current()) hearCursor(structuredClone(data), userId); });
-        action.onMessage(async data => {
+        const take = async data => {
           if (!current() || !Array.isArray(data)) return;
           const list = await unwrap(structuredClone(data));
           if (!current()) return; // (I have gone to another dialogue while this was being checked)
           const added = absorb(list);
+          if (held && added.length) held.put(heldEvents(added)); // (what a peer gave me that the relays may lack)
           if (!added.length) { if (absorb.mended) render(); return; }
           added.forEach(onArrival);
           refreshSide(); // a dialogue I was invited to appears in the side once it arrives
           tryVisit();
           keepUp();
           render();
-          if (awaitingFirst) { awaitingFirst = false; toLatest(); }
-        });
+          if (awaitingFirst) {
+            awaitingFirst = false;
+            // (a room that came to an empty page with no one in it to stand beside, as from a relay: I am put at the latest thing said)
+            if (head === null && !slot) {
+              const last = [...nodes.values()].filter(n => !n.retire && !n.reopen && !n.vouch && n.move === undefined).sort((x, y) => y.t - x.t)[0];
+              if (last) { try { walk(canon(last.id)); } catch {} }
+            }
+            toLatest();
+          }
+        };
+        action.onMessage(take);
+        // The relays, if I have named any: what they hold of this room comes in as if from a peer,
+        // and once a relay has said what it holds, it is given what I hold that it lacks.
+        const urls = anon ? [] : settings.relays.split(/[\s,]+/).filter(u => /^wss?:\/\//.test(u)).slice(0, 6);
+        if (urls.length) roomKeys(APP_ID, ROOM).then(keys => {
+          if (!current()) return;
+          let waiting = []; // events whose writer's binding has not come yet
+          const mine = held = hold(urls, keys, async evs => {
+            const all = [...waiting, ...evs].map(ev => (ev.kind === KIND.bind ? { bind: ev } : { ev }));
+            for (const x of all) if (x.bind && !binds.has(x.bind.pubkey)) { const who = await E.bound(x.bind, userIdOf); if (who) { binds.set(x.bind.pubkey, { pubkey: x.bind.pubkey, who, ev: x.bind }); keepBinds(); } }
+            waiting = all.filter(x => x.ev && !binds.has(x.ev.pubkey)).map(x => x.ev).slice(-500);
+            take(all.filter(x => x.ev && binds.has(x.ev.pubkey)));
+          }, { onState: () => { if (held === mine && mine.ready()) mine.put(heldEvents([...nodes.values()])); } });
+        }, () => {});
 
         // Whoever is here hands the newcomer everything they hold; the union is the tree.
         r.onPeerJoin(({ peerId }) => {
@@ -3698,7 +3732,7 @@
 
     // ───────────────────────── settings ─────────────────────────
     const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
-    const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
+    const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system', relays: 's_relays' };
     const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xMap: 'x_map', xBeside: 'x_beside', xRoom: 'x_room', xQuote: 'x_quote', xNav: 'x_nav', xAltMap: 'x_altmap', xSelect: 'x_select', xAuthor: 'x_author', xBars: 'x_bars', xHead: 'x_head', xFind: 'x_find', xAsk: 'x_ask', xHome: 'x_home' };
 
     function syncSettingsForm() {
@@ -3796,6 +3830,7 @@
       notice = '';
       const old = room;
       room = presence = sendNodes = sendDraftTo = sendCursor = null;
+      if (held) { held.close(); held = null; }
       clearCursors();
       netState = 'connecting';
       const oldRealm = realm;

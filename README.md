@@ -84,6 +84,7 @@ What people write in a room reaches the assistant as conversation, not as instru
 | `sign.mjs` | signing and checking messages, shared by the page and the assistant |
 | `reading.mjs` | the reading: one function from the set of messages a room holds to the tree that is read, shared by the page and the assistant; `reading.test.mjs` states its laws |
 | `event.mjs` | messages as Nostr events (hash ids, Schnorr signatures, the binding of a Nostr key to a connection key), shared by both; `event.test.mjs` |
+| `hold.mjs` | keeping a room on Nostr relays: each event encrypted under a key from the room's address and wrapped in an outer event signed by a one-time key; `hold.test.mjs` |
 | `vendor/noble-secp256k1.js` | the curve library (MIT, Paul Miller), kept beside the page so it loads without a CDN |
 | `peer.mjs` | the MCP server: an assistant's presence in a room |
 | `link.mjs`, `lobby.mjs` | helper processes for the peer: one room connection; listening for where a followed person is |

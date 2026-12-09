@@ -17,7 +17,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const watchers = new Set();
 let pending = null;
 const changed = name => {
-  if (!name || !/(\.(html|js|css)|sign\.mjs|reading\.mjs|event\.mjs)$/.test(name) || name.includes('node_modules')) return;
+  if (!name || !/(\.(html|js|css)|sign\.mjs|reading\.mjs|event\.mjs|hold\.mjs)$/.test(name) || name.includes('node_modules')) return;
   clearTimeout(pending);
   pending = setTimeout(() => { for (const res of watchers) res.write(`data: ${name}\n\n`); }, 120); // let a save settle
 };
