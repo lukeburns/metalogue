@@ -150,7 +150,6 @@
     .task { cursor: pointer; }
     .task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
     .task-row { display: flex; align-items: baseline; gap: 0.45rem; min-width: 0; font-size: 0.7rem; color: var(--muted); }
-    .task-row .me-mark { flex: none; height: 9px; align-self: center; }
     .task-row .dot { flex: none; align-self: center; }
     .task-ask { font-size: 0.74rem; color: var(--muted); min-width: 0; }
     .task-answer { font-family: var(--font-serif); font-size: 0.9rem; color: var(--ink); min-width: 0; }
@@ -278,27 +277,16 @@
       transition: color 0.14s ease, background-color 0.14s ease;
     }
     .link-btn:hover { color: var(--ink); background-color: var(--hover-bg); }
+    /* A person is a circle in their colour. An agent is a shape of its own (see shapes.mjs), in the colour of its person. */
     .dot {
       display: inline-block;
-      width: 8px; height: 8px;
+      width: 9px; height: 9px;
       border-radius: 50%;
       background: var(--c);
     }
-    .dot.away { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
-    /* an assistant: its person's colour, as a smaller dot */
-    .dot.ai { width: 5px; height: 5px; margin: 1.5px; }
-    /* a person with their assistant beside them: one dot, a small one cut out of it */
-    .dot.with-ai { position: relative; width: 10px; height: 10px; margin: -1px; }
-    .dot.with-ai::after {
-      content: "";
-      position: absolute;
-      left: 50%; top: 50%;
-      width: 4px; height: 4px;
-      background: var(--bg);
-      border-radius: 50%;
-      transform: translate(-50%, -50%);
-    }
-    .dot.with-ai.away::after { background: var(--c); }
+    .dot.agent { width: 8px; height: 8px; border-radius: 0; }
+    /* (someone who went another way: the same mark, faded) */
+    .dot.away { opacity: 0.4; }
     .dot-btn {
       background: none;
       border: none;
@@ -308,21 +296,13 @@
       cursor: pointer;
       transition: background-color 0.14s ease;
     }
-    .dot-btn.me-btn { padding: 5px 9px; }
+    /* (mine: my circle, and the one word in the bar) */
+    .dot-btn.you-btn { display: inline-flex; align-items: center; line-height: 1; border-radius: 999px; padding: 5px 8px 5px 5px; }
+    .you-word { margin-left: 0.3rem; font: inherit; color: var(--muted); }
+    /* (an agent sits closer to its person than people sit to each other) */
+    .dot-btn.agent-btn { margin-left: -0.35rem; }
     .dot-btn:hover { background-color: var(--hover-bg); }
     .dot-btn.followed { box-shadow: 0 0 0 1.5px var(--muted); }
-    /* me: a short upright stroke in the colour of the present, like a caret. Others are round. */
-    .me-mark {
-      display: inline-block;
-      width: 3px; height: 11px;
-      border-radius: 1.5px;
-      background: var(--now);
-    }
-    .room-people .me-mark { margin: 0; }
-    /* me with my assistant: the stroke, and a small dot beside it */
-    .me-mark.with-ai { position: relative; margin-left: 7px; }
-    .me-mark.with-ai::after { content: ""; position: absolute; right: calc(100% + 2px); top: 0; width: 4px; height: 4px;
-      border-radius: 50%; background: var(--now); }
     .marks {
       position: absolute;
       align-items: center;
@@ -930,6 +910,7 @@
     import { createScrubber } from './trace/scrubber.js';
     import { signNode, check, keyOf, wellSigned } from './sign.mjs';
     import { read, headsOf, knowing } from './reading.mjs';
+    import { shapesFor, clipOf, pointsOf } from './shapes.mjs';
     import { eventOf, nodeOf, isEvent, E, KIND } from './event.mjs';
     import { userIdOf } from './sign.mjs';
     import { roomKeys, hold } from './hold.mjs';
@@ -3410,10 +3391,32 @@
       for (const ch of wearer) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
       return `hsl(${20 + (h % 265)} 62% var(--dot-light))`;
     }
-    function dot(p, cls = '', withAi = false) {
-      // An assistant wears the colour of the person it came with, and differs only in shape.
-      const d = el('span', 'dot' + (p.ai ? ' ai' : '') + (withAi ? ' with-ai' : '') + (cls ? ' ' + cls : ''));
-      d.style.setProperty('--c', colourOf(p));
+    // The shape of an agent, by its id (as it is present, or as the writer of its messages with
+    // the "/ai" taken off; the page's own AI goes by its person's id). Every agent known, here now
+    // or the writer of anything said, is put with the others that wear the same person's colour,
+    // and each of those groups shares the shapes out among itself (see shapesFor).
+    let shapeMemo = null;
+    function shapeOf(id) {
+      const here = others().filter(p => p.ai), key = nodes.size + ':' + here.map(p => p.id).sort().join() + ':' + (aiReady() ? 1 : 0);
+      if (!shapeMemo || shapeMemo.key !== key) {
+        const wearer = (a, of) => { const sure = index().vouched?.get(a); return sure && sure.size ? (sure.has(me) ? me : [...sure].sort()[0]) : of || a; };
+        const worn = new Map(); // agent -> whose colour it wears
+        for (const p of here) worn.set(p.id, wearer(p.id, p.of));
+        for (const n of nodes.values()) if (isAI(n.author)) { const a = n.author.slice(0, -AI_SUFFIX.length); if (!worn.has(a)) worn.set(a, wearer(a)); }
+        if (me && aiReady() && !worn.has(me)) worn.set(me, me);
+        const groups = new Map(), map = new Map();
+        for (const [a, w] of worn) groups.set(w, [...(groups.get(w) || []), a]);
+        for (const ids of groups.values()) for (const [a, shape] of shapesFor(ids)) map.set(a, shape);
+        shapeMemo = { key, map };
+      }
+      return shapeMemo.map.get(id) || shapesFor([id]).get(id);
+    }
+    // One builder for every mark: a circle for a person, its own shape for an agent.
+    function dot(p, cls = '') {
+      const d = el('span', 'dot' + (p.ai ? ' agent' : '') + (cls ? ' ' + cls : '')), c = colourOf(p), mine = c === 'var(--now)';
+      d.style.setProperty('--c', c);
+      if (p.ai) d.style.clipPath = clipOf(shapeOf(p.id));
+      d.title = p.ai ? (mine ? 'your agent' : 'an agent') : (mine ? 'you' : 'a person');
       return d;
     }
     function colourOf(p) {
@@ -3561,7 +3564,7 @@
     const goTask = t => { if (t.place && nodes.has(t.place)) walk(t.place, { scroll: true }); };
     // what I asked wears my mark, what came back wears the assistant's small dot
     const taskLines = (t, into) => {
-      if (t.ask) { const row = el('div', 'task-row mine'); row.append(el('span', 'me-mark'), el('span', 'task-ask', t.ask)); into.append(row); }
+      if (t.ask) { const row = el('div', 'task-row mine'); row.append(dot({ id: me, ai: false }), el('span', 'task-ask', t.ask)); into.append(row); }
       if (t.answer !== undefined) { const row = el('div', 'task-row theirs'); row.append(el('span', 'dot ai'), el('span', 'task-answer', t.answer)); row.firstChild.style.setProperty('--c', 'var(--now)'); into.append(row); }
     };
     function drawTasks() {
@@ -4061,31 +4064,28 @@
         else if (c.t && Date.now() - c.t > 8000) c.el.classList.add('gone');
       });
     }, 2000);
-    // My assistants standing where I stand; with them, or with an AI of my own, my mark carries the diamond.
+    // My agents standing where I stand.
     const myAiHere = list => list.filter(a => a.ai && a.of === me && a.head && head && canon(a.head) === canon(head));
-    function meMark(withAi = false) {
-      const m = el('span', 'me-mark' + (withAi || (aiReady() && settings.lend) ? ' with-ai' : ''));
-      m.title = 'you';
-      return m;
-    }
-    // Who to draw for a set of participants. A person and their assistant in the same set
-    // become one mark; so does a person who carries an AI of their own. An assistant away
-    // from its person is drawn by itself. `sameSpot` asks that the two stand on the same message.
+    // Who to draw for a set of participants, in order: each person, followed directly by their
+    // agents in the same set; then the agents whose person is not in it. `sameSpot` asks that an
+    // agent stand on the same message as its person to be put beside them.
     function gather(list, sameSpot = false) {
       const spot = p => (p.head ? canon(p.head) : null);
       const beside = (a, p) => a.ai && a.of === p.id && (!sameSpot || spot(a) === spot(p));
-      const out = [];
+      const out = [], placed = new Set();
       for (const p of list) {
-        if (p.ai && list.some(q => !q.ai && beside(p, q))) continue;
-        out.push({ p, withAi: !p.ai && (p.brings || list.some(a => beside(a, p))) });
+        if (p.ai) continue;
+        out.push(p);
+        for (const a of list) if (beside(a, p)) { out.push(a); placed.add(a); }
       }
+      for (const a of list) if (a.ai && !placed.has(a)) out.push(a);
       return out;
     }
     function marks(list, cls, withMe = false) {
       const m = el('span', 'marks');
       const mine = withMe ? myAiHere(list) : [];
-      if (withMe) m.append(meMark(mine.length > 0));
-      gather(list.filter(p => !mine.includes(p))).forEach(({ p, withAi }) => m.append(dot(p, cls, withAi)));
+      if (withMe) { m.append(dot({ id: me, ai: false }, cls)); mine.forEach(a => m.append(dot(a, cls))); }
+      gather(list.filter(p => !mine.includes(p))).forEach(p => m.append(dot(p, cls)));
       return m;
     }
 
@@ -4169,29 +4169,31 @@
       people.replaceChildren();
       const status = netState === 'online' ? (peers.length ? '' : 'no one else here yet')
         : netState === 'connecting' ? 'connecting…' : 'offline · this browser only';
-      const mine = myAiHere(peers);
-      // My own mark: back to where I stand, on my own again.
-      const meBtn = button('dot-btn me-btn', '', () => {
+      // My own mark, the circle and the one word in the bar: back to where I stand, on my own again.
+      const meBtn = button('dot-btn you-btn', '', () => {
         if (head && nodes.has(head)) walk(head, { scroll: true }); else { following = null; render(); }
       });
-      meBtn.append(meMark(mine.length > 0));
+      meBtn.append(dot({ id: me, ai: false }), el('span', 'you-word', 'you'));
       meBtn.title = following ? 'you · stop following and stay here' : 'you · show where you stand';
       meBtn.setAttribute('aria-label', meBtn.title);
       people.append(meBtn);
-      if (status) people.append(el('span', '', status));
-      gather(peers.filter(p => !mine.includes(p)), true).forEach(({ p, withAi }) => {
+      // Then my agents, and each person followed directly by theirs. The bar is the legend for every other place these marks appear.
+      const follow = p => {
         const isFollowed = following === p.id;
-        const b = button('dot-btn' + (isFollowed ? ' followed' : ''), '', () => {
+        const b = button('dot-btn' + (p.ai ? ' agent-btn' : '') + (isFollowed ? ' followed' : ''), '', () => {
           if (isFollowed) { following = null; render(); return; }
           following = p.id;
           if (p.head && nodes.has(p.head)) setHead(p.head, { scroll: true }); else render();
         });
-        b.append(dot(p, '', withAi));
-        b.title = isFollowed ? 'stop following' : 'go where they are and move with them';
+        b.append(dot(p));
+        b.title = isFollowed ? 'stop following' : p.ai ? 'go where this agent is and move with it' : 'go where they are and move with them';
         b.setAttribute('aria-label', b.title);
         people.append(b);
-      });
-
+      };
+      const mine = peers.filter(a => a.ai && a.of === me);
+      mine.forEach(follow);
+      if (status) people.append(el('span', '', status));
+      gather(peers.filter(p => !mine.includes(p))).forEach(follow);
 
       // The spine: root → head.
       const spine = $('spine');
@@ -4282,9 +4284,9 @@
         }
         if (siblings.length > 1 && !wide) {
           const switcher = el('span', 'sibling-switcher');
-          // Hollow dots: people who went a different way at this point.
+          // Faded marks: those who went a different way at this point.
           gather(peerPaths.filter(x => siblings.some(sib => sib.id !== node.id && x.ids.has(sib.id))).map(x => x.p))
-            .forEach(({ p, withAi }) => switcher.append(dot(p, 'away', withAi)));
+            .forEach(p => switcher.append(dot(p, 'away')));
           const prev = button('link-btn', '‹', () => walk(latestBelow(siblings[(sibIndex - 1 + siblings.length) % siblings.length].id)));
           prev.setAttribute('aria-label', 'Previous sibling branch');
           const next = button('link-btn', '›', () => walk(latestBelow(siblings[(sibIndex + 1) % siblings.length].id)));
@@ -4392,7 +4394,7 @@
           const b = button('nav-side ' + cls + (t === aim ? ' aim' : ''), '', () => cross(t, node.id, t.first));
           b.dataset.place = t.first;
           const down = gather(peerPaths.filter(x => x.ids.has(t.first)).map(x => x.p));
-          if (down.length) { const m = el('span', 'beside-who'); down.forEach(({ p, withAi }) => m.append(dot(p, '', withAi))); b.append(m); }
+          if (down.length) { const m = el('span', 'beside-who'); down.forEach(p => m.append(dot(p))); b.append(m); }
           const says = shown(t.first).content;
           b.append(el('span', 'nav-text', says.length > 400 ? says.slice(0, 400) + '…' : says));
           b.title = 'another line from here' + (t === aim ? (cls === 'left' ? ' · ←' : ' · →') : '');
@@ -4411,7 +4413,7 @@
             stub.append(el('span', 'beside-text', says.length > 160 ? says.slice(0, 160) + '…' : says));
             stub.title = (fresh ? 'answered here just now · ' : 'another reply made here · ') + 'go there';
             const down = gather(peerPaths.filter(x => x.ids.has(sib.id)).map(x => x.p));
-            if (down.length) { const m = el('span', 'beside-who'); down.forEach(({ p, withAi }) => m.append(dot(p, '', withAi))); stub.prepend(m); }
+            if (down.length) { const m = el('span', 'beside-who'); down.forEach(p => m.append(dot(p))); stub.prepend(m); }
             row.append(stub);
             beside.append(row);
           });
