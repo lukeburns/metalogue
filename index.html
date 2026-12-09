@@ -191,6 +191,7 @@
     .by-rule::after { content: ''; position: absolute; top: 0; bottom: 0; left: -7px; right: -5px; } /* (room for the pointer) */
     .by-key { display: none; position: absolute; right: 9px; top: 0; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.6rem; letter-spacing: 0.04em; color: var(--muted); background: var(--bg); padding: 2px 1px; z-index: 2; }
     .by-rule:hover { opacity: 1; }
+    .by-rule.can-open { cursor: pointer; }
     .by-rule:hover .by-key { display: block; }
     .by-rule.ai { width: 1px; left: calc(-0.95rem + 1px); }
     .by-rule.ai::before { content: ''; position: absolute; left: -7px; top: 0.3rem; width: 5px; height: 5px; border-radius: 50%; background: var(--a); }
@@ -643,6 +644,7 @@
     #appendBtn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     body.fresh .composer { padding-bottom: 1rem; }
     /* on a dialogue not yet begun: where it will be kept */
+    .side-item.private::before { content: ''; display: inline-block; width: 5px; height: 5px; margin-right: 0.45em; border: 1px solid currentColor; border-radius: 50%; vertical-align: middle; opacity: 0.7; }
     .keep-row { display: inline-flex; position: relative; }
     body.fresh .keep-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
     .keep-row > .link-btn { font-size: 0.78rem; }
@@ -760,9 +762,9 @@
           <div id="keepList"></div>
           <input type="text" id="keepAdd" placeholder="add a relay: wss://…" spellcheck="false" autocomplete="off" />
           <h4>Read by</h4>
-          <label title="encrypted under the dialogue's address: whoever has the link can read it, and nobody else, wherever it is kept"><input type="radio" name="keepWho" checked /> <span>Anyone with the link</span></label>
+          <label title="encrypted under the dialogue's address: whoever has the link can read it, and nobody else, wherever it is kept"><input type="radio" name="keepWho" id="keepLink" checked /> <span>Anyone with the link</span></label>
+          <label id="keepMineRow" title="a room of its own for you and your assistant: its key is in no link, so the link opens nothing"><input type="radio" name="keepWho" id="keepMine" /> <span>Only me and my assistant</span><span class="state" id="keepMineState"></span></label>
           <label class="unbuilt"><input type="radio" name="keepWho" disabled /> <span>Only people I name</span><span class="state">soon</span></label>
-          <label class="unbuilt"><input type="radio" name="keepWho" disabled /> <span>Anyone at all</span><span class="state">soon</span></label>
         </div>
       </div>
       <div class="composer-footer">
@@ -853,7 +855,7 @@
       <label class="check"><input type="checkbox" id="x_nav" /> Move through the tree with the arrow keys; the lines beside mine are shown faded, left and right of where they leave (in place of the switcher, the stubs and the columns)</label>
       <label class="check"><input type="checkbox" id="x_author" /> Show whose each message is, in a colour worked out from their key: a rule down its left edge, and its point on the map</label>
       <label class="check"><input type="checkbox" id="x_select" /> Select a run of messages (Shift with up and down, or Shift with a click), and move it: carry it to another message and place it there as a branch</label>
-      <label class="check"><input type="checkbox" id="x_home" /> On retiring a branch, go to the leftmost branch still open</label>
+      <label class="check"><input type="checkbox" id="x_home" /> On retiring a branch, go back to the branch I was in before it (or, failing that, the leftmost one still open)</label>
       <label class="check"><input type="checkbox" id="x_ask" /> Ask my assistant with Cmd+P: a request sent to it alone, signed, and kept out of the dialogue; it answers the same way, and may offer a place to go</label>
       <label class="check"><input type="checkbox" id="x_find" /> Find with Cmd+L (or Cmd+K): type to narrow to the branches and messages holding those words, lit on the map; Enter goes there</label>
       <label class="check"><input type="checkbox" id="x_head" /> Pin the opening words of the branch I am reading at the top, once its first message has scrolled away</label>
@@ -879,6 +881,8 @@
     import { eventOf, nodeOf, isEvent, E, KIND } from './event.mjs';
     import { userIdOf } from './sign.mjs';
     import { roomKeys, hold } from './hold.mjs';
+    import * as nip44 from './nip44.mjs';
+    import { sha256 } from './event.mjs';
 
     // ───────────────────────── the tree ─────────────────────────
     // Append-only set of immutable nodes: { id, parent, content, author, t, revises?, trace? }
@@ -955,7 +959,7 @@
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keepOn: [], xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keepOn: [], readBy: 'link', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
       store.get('dialogue:settings', {})
     );
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
@@ -965,6 +969,7 @@
     let ix = null; // derived view of the tree, rebuilt after it grows
     let head = null;
     let shiftHeld = false, shiftTimer = null;
+    const cameBy = []; // where I stood in each branch I have been in, in the order I came through them (not kept across a reload)
     let anchor = null; // the other end of a run of messages I have selected (the near end is where I read)
     let carrying = null; // { first, last }: a run I have picked up to move
     // A line about to be started: the place beside `from`, opened by stepping past the last
@@ -1067,6 +1072,70 @@
       const keys = new Set(list.filter(n => n.ev).map(n => n.ev.pubkey));
       return [...[...keys].map(k => binds.get(k)).filter(Boolean).map(b => ({ bind: b.ev })), ...list.map(n => (n.ev ? (n.trace ? { ev: n.ev, trace: n.trace } : { ev: n.ev }) : n))];
     };
+
+    // Private rooms. A private room's key is in no link: its address says where it is and opens
+    // nothing. The key seals what goes to relays (as any room's does) and is the password of the
+    // direct connection, so a page without it cannot join the room's peers at all. Kept on this
+    // device: room -> { secret, with: the ids of its people other than me, t }.
+    const privs = store.get('dialogue:private', {});
+    const keepPrivs = () => store.set('dialogue:private', privs);
+    const secretOf = room => (privs[room] && typeof privs[room].secret === 'string' ? privs[room].secret : null);
+    const pubkeyOfUser = who => [...binds.values()].find(b => b.who === who)?.pubkey || null;
+    // The dialogue between two keys: its name and its key come from the secret only those two
+    // can work out (NIP-44's), so either can open it alone, and it is the same one every time.
+    function pairRoom(theirPub) {
+      const conv = nip44.conversationKey(nostr.secret, theirPub), te = new TextEncoder();
+      const part = label => Array.from(sha256(Uint8Array.from([...conv, ...te.encode(label)])), b => b.toString(16).padStart(2, '0')).join('');
+      return { room: 'p' + part('metalogue/pair:room').slice(0, 20), secret: part('metalogue/pair:key') };
+    }
+    // A knock: telling someone, sealed between my key and theirs, of a private room they are one
+    // of the people of, and its key. Sent to them directly when they are in a room with me.
+    let sendKnock = null;
+    const knocked = new Set(); // room and person, told in this visit
+    function knock(room, who) {
+      const their = pubkeyOfUser(who), mine = nostr && binds.get(nostr.pubkey), secret = secretOf(room);
+      if (!sendKnock || !their || !mine || !secret || !others().some(p => p.id === who)) return false;
+      const box = nip44.encrypt(JSON.stringify({ room, secret }), nip44.conversationKey(nostr.secret, their));
+      sendKnock({ bind: mine.ev, box }, { target: [who] });
+      knocked.add(room + ' ' + who);
+      return true;
+    }
+    // The same, for the room where an assistant that follows me listens for where I am: the key of
+    // the private dialogue I have open, sealed to each of its people whose key I know.
+    function knocksFor(room) {
+      const mine = nostr && binds.get(nostr.pubkey), secret = secretOf(room);
+      if (!mine || !secret) return [];
+      return (privs[room].with || []).map(pubkeyOfUser).filter(Boolean).map(their => ({ bind: mine.ev, box: nip44.encrypt(JSON.stringify({ room, secret }), nip44.conversationKey(nostr.secret, their)) }));
+    }
+    // My assistants: the keys I vouch for, whose key of the Nostr kind I know.
+    const keyedAssistants = () => (settings.vouched || []).filter(id => pubkeyOfUser(id));
+    // (whoever of a private room's people is here and has not been told in this visit is told)
+    const knockAll = () => { for (const [room, p] of Object.entries(privs)) for (const who of p.with || []) if (!knocked.has(room + ' ' + who)) knock(room, who); };
+    async function hearKnock(d, userId) {
+      try {
+        if (!nostr || !d || typeof d.box !== 'string' || !isEvent(d.bind)) return;
+        const who = await E.bound(d.bind, userIdOf);
+        if (!who || who !== userId) return; // (the key it is sealed under must be bound to the one who sent it)
+        const got = JSON.parse(nip44.decrypt(d.box, nip44.conversationKey(nostr.secret, d.bind.pubkey)));
+        if (!got || typeof got.room !== 'string' || !/^[\w-]{4,64}$/.test(got.room) || !/^[0-9a-f]{64}$/.test(got.secret)) return;
+        binds.set(d.bind.pubkey, { pubkey: d.bind.pubkey, who, ev: d.bind });
+        keepBinds();
+        if (secretOf(got.room)) return;
+        privs[got.room] = { secret: got.secret, with: [who], t: Date.now() };
+        keepPrivs();
+        notice = 'Someone here has opened a private dialogue with you. It is in your list of dialogues.';
+        refreshSide();
+        render();
+      } catch {}
+    }
+    // Open the private dialogue between me and the writer of a message.
+    function openPrivate(who, pub) {
+      if (!nostr) { notice = 'A private dialogue needs this browser\'s key, which is not ready (a private window has none).'; render(); return; }
+      const { room, secret } = pairRoom(pub);
+      if (!secretOf(room)) { privs[room] = { secret, with: [who], t: Date.now() }; keepPrivs(); }
+      knock(room, who);
+      setTimeout(() => openRoom({ room }), 250); // (a moment for the knock to leave before I do)
+    }
 
     function loadTree() {
       const saved = store.get(TREE_KEY, { nodes: [], head: null });
@@ -1644,6 +1713,7 @@
       // it says, had at once; its signature follows before it is sent.
       const asEvent = nostr && (author === me || author === myAI()) ? eventOf(node, nostr.pubkey) : null;
       if (asEvent) { node.id = asEvent.id; node.ev = asEvent; delete node.over; fromEvent.add(node); }
+      if (privs[ROOM] && privs[ROOM].fresh) { delete privs[ROOM].fresh; keepPrivs(); }
       absorb([node]);
       if (asEvent) {
         const held = nodes.get(node.id), secret = nostr.secret;
@@ -1952,7 +2022,7 @@
     function publishPresence() {
       // `brings`: I carry an AI of my own that answers people near me.
       // `composing`: the messages my AI is writing a reply under, right now.
-      if (presence) presence.set({ head, at: slot ? upOf(slot.from) ?? undefined : cursor && cursor !== head ? cursor : undefined, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8) });
+      if (presence) presence.set({ ...(nostr && binds.get(nostr.pubkey) ? { bind: binds.get(nostr.pubkey).ev } : {}), head, at: slot ? upOf(slot.from) ?? undefined : cursor && cursor !== head ? cursor : undefined, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8) });
       queueDraft();
     }
 
@@ -2007,6 +2077,18 @@
 
     // The message a person is at: the one they are reading, else where they stand.
     const spotOf = p => p.at && nodes.has(p.at) ? canon(p.at) : p.head && nodes.has(p.head) ? canon(p.head) : null;
+    // Whoever is here shows, with where they stand, the binding of their key of the Nostr kind:
+    // so I know the key of someone present even if they have written nothing I hold.
+    const bindsTried = new Set();
+    function learnBinds() {
+      if (!presence) return;
+      for (const [id, v] of Object.entries(presence.getAll())) {
+        const ev = v && v.bind;
+        if (id === me || !isEvent(ev) || binds.has(ev.pubkey) || bindsTried.has(ev.id)) continue;
+        bindsTried.add(ev.id);
+        E.bound(ev, userIdOf).then(who => { if (who === id) { binds.set(ev.pubkey, { pubkey: ev.pubkey, who, ev }); keepBinds(); knockAll(); render(); } }, () => {});
+      }
+    }
     function others() {
       if (!presence) return [];
       return Object.entries(presence.getAll())
@@ -2043,18 +2125,18 @@
         // and what it hands me is copied out.
         const into = v => frame.contentWindow.structuredClone(v);
         const anon = new URLSearchParams(location.search).has('anon'); // second identity in one browser profile
-        r = joinRoom(into({ appId: APP_ID, ...(anon ? { identity: 'none' } : {}) }), ROOM);
+        r = joinRoom(into({ appId: APP_ID, ...(anon ? { identity: 'none' } : {}), ...(secretOf(ROOM) ? { password: secretOf(ROOM) } : {}) }), ROOM);
         const self = await r.getSelf();
         if (!current()) { r.leave().catch(() => {}); frame.remove(); return; } // I have gone elsewhere meanwhile
         room = r;
         me = self.userId;
         identityKnown = true;
         if (!anon) store.set('dialogue:localId', me);
-        if (!anon) Promise.resolve(loadSigner(APP_ID, me)).then(() => loadNostr()).then(() => { try { keepVouches(); render(); } catch {} }, () => {});
+        if (!anon) Promise.resolve(loadSigner(APP_ID, me)).then(() => loadNostr()).then(() => { try { publishPresence(); keepVouches(); render(); } catch {} }, () => {});
 
         const p = r.makeUserState('presence', null);
         presence = { set: v => p.set(into(v)), getAll: () => structuredClone(p.getAll()) };
-        p.onChange(() => { if (!current()) return; tryVisit(); keepUp(); forgetDrafts(); queueDraft(); keepVouches(); render(); });
+        p.onChange(() => { if (!current()) return; learnBinds(); knockAll(); tryVisit(); keepUp(); forgetDrafts(); queueDraft(); keepVouches(); render(); });
         publishPresence();
 
         const action = r.makeAction('nodes');
@@ -2062,6 +2144,9 @@
         const draftAction = r.makeAction('draft');
         sendDraftTo = (data, opts) => draftAction.send(into(data), opts ? into(opts) : undefined);
         draftAction.onMessage((data, { userId }) => { if (current()) hearDraft(structuredClone(data), userId); });
+        const knockAction = r.makeAction('knock');
+        sendKnock = (data, opts) => { try { Promise.resolve(knockAction.send(into(data), into(opts))).catch(() => {}); } catch {} };
+        knockAction.onMessage((data, { userId }) => { if (current()) hearKnock(structuredClone(data), userId); });
         const noteAction = r.makeAction('note');
         sendNote = (data, opts) => { try { Promise.resolve(noteAction.send(into(data), into(opts))).catch(() => {}); } catch {} };
         noteAction.onMessage((data, { userId }) => { if (current()) hearNote(structuredClone(data), userId); });
@@ -2097,7 +2182,7 @@
           if (!current()) return;
           if (held) { held.close(); held = null; }
           const urls = anon ? [] : keptOf(ROOM);
-          if (urls.length) roomKeys(APP_ID, ROOM).then(keys => {
+          if (urls.length) roomKeys(APP_ID, ROOM, secretOf(ROOM)).then(keys => {
           if (!current() || held) return;
           let waiting = []; // events whose writer's binding has not come yet
           const mine = held = hold(urls, keys, async evs => {
@@ -2179,7 +2264,7 @@
           let open = null, waiting = null;
           addEventListener('message', e => {
             if (e.source !== parent || typeof e.data?.link !== 'string') return;
-            waiting = { link: e.data.link, t: Date.now() };
+            waiting = { link: e.data.link, t: Date.now(), knocks: e.data.knocks || [] };
             if (open) open.set(waiting);
           });
           try {
@@ -2197,9 +2282,9 @@
         <\/script>`;
         document.body.append(frame);
         lobby = { frame, key: settings.followKey };
-        frame.addEventListener('load', () => frame.contentWindow.postMessage({ link: myAddress() }, '*'), { once: true });
+        frame.addEventListener('load', () => frame.contentWindow.postMessage({ link: myAddress(), knocks: knocksFor(ROOM) }, '*'), { once: true });
       }
-      lobby.frame.contentWindow?.postMessage({ link: myAddress() }, '*');
+      lobby.frame.contentWindow?.postMessage({ link: myAddress(), knocks: knocksFor(ROOM) }, '*');
     }
     // Vouching. Whose assistant an assistant is, is a matter between keys, so it lives in my
     // settings: the keys I vouch for. An assistant that turns up in my follow room has shown it
@@ -3130,6 +3215,8 @@
     function render() {
       if (anyDragging()) { renderDeferred = true; return; }
       renderDeferred = false;
+      // (the branches I have stood in, in order, most recent last: where "back" is, after closing one)
+      try { if (head && nodes.has(head) && head !== cameBy.at(-1)) { const here = stretchOf(head); while (cameBy.length && nodes.has(cameBy.at(-1)) && stretchOf(cameBy.at(-1)) === here) cameBy.pop(); cameBy.push(head); if (cameBy.length > 40) cameBy.shift(); } } catch {}
       document.body.classList.toggle('fresh', HOME && !nodes.size);
       // (where a dialogue is kept is chosen under the box of one not yet begun, and beside the invite link of one that is)
       { const row = $('keepRow'), fresh = HOME && !nodes.size, home = fresh ? $('replyInput').parentNode : $('copyBtn').parentNode;
@@ -3360,6 +3447,13 @@
           { // under the pointer: the writer's id (a digest of their public key) read down the edge, and whether the signature holds
             const v = shown(node.id), base = isAI(v.author) ? v.author.slice(0, -AI_SUFFIX.length) : v.author, ok = proof.get(v.id);
             rule.append(el('span', 'by-key', base + (ok === 'ok' ? ' · signed' : ok === 'bad' ? ' · SIGNATURE DOES NOT HOLD' : ok === 'none' ? ' · unsigned' : '')));
+            // a click: the private dialogue between me and this writer (if their key is known to me, and they are not me)
+            const pub = base !== me && ok !== 'bad' ? (v.ev && binds.get(v.ev.pubkey)?.who === base ? v.ev.pubkey : pubkeyOfUser(base)) : null;
+            if (pub && !secretOf(ROOM)) {
+              rule.classList.add('can-open');
+              rule.title += ' · click for the private dialogue between you two';
+              rule.addEventListener('click', e => { e.stopPropagation(); openPrivate(base, pub); });
+            }
           }
           article.append(rule);
         }
@@ -3679,7 +3773,9 @@
       append(head, 'Retired.', me, { retire: true, since: stretchOf(head) });
       // (a trial, `xHome`: having closed a branch, I am taken to the leftmost one still open)
       if (settings.xHome) {
-        const lay = layoutOf(), to = lay.ends.find(id => id && id !== GHOST && !isGone(id) && !isRetired(id));
+        // ...or rather to the branch I was in before this one, if it is still open; the leftmost open one otherwise
+        const back = [...cameBy].reverse().find(id => nodes.has(id) && !isGone(id) && !isRetired(id) && stretchOf(id) !== stretchOf(head));
+        const lay = layoutOf(), to = back || lay.ends.find(id => id && id !== GHOST && !isGone(id) && !isRetired(id));
         if (to && nodes.has(to)) return walk(to, { scroll: true });
       }
       render();
@@ -3770,7 +3866,15 @@
     const offered = () => [...new Set([...DEFAULT_RELAYS, ...relayList(settings.relays), ...keptOf(ROOM)])];
     function drawKeep() {
       const now = keptOf(ROOM), states = held ? held.state() : [];
-      $('keepBtn').textContent = `${['our browsers', ...now.map(relayName)].join(' + ')} · anyone with the link`; // (the two answers: where it is kept, who can read it)
+      const priv = privs[ROOM], mineOnly0 = !!priv && (priv.with || []).length > 0 && (priv.with || []).every(id => (settings.vouched || []).includes(id));
+      $('keepBtn').textContent = `${['our browsers', ...now.map(relayName)].join(' + ')} · ${priv ? (mineOnly0 ? 'only me and my assistant' : (priv.with || []).length === 1 ? 'only the two of us' : `only ${(priv.with || []).length + 1} named`) : 'anyone with the link'}`;
+      { const fresh = HOME && !nodes.size;
+        $('keepLink').checked = !priv;
+        $('keepMine').checked = mineOnly0;
+        $('keepLink').disabled = !fresh && !!priv; // (who can read a dialogue is settled when it is begun)
+        $('keepMine').disabled = !fresh ? !mineOnly0 : !keyedAssistants().length;
+        $('keepMineRow').classList.toggle('unbuilt', $('keepMine').disabled);
+        $('keepMineState').textContent = fresh && !keyedAssistants().length ? 'no assistant of yours is known yet' : ''; } // (the two answers: where it is kept, who can read it)
       if ($('keepPanel').hidden) return;
       $('keepList').replaceChildren(...offered().map(u => {
         const row = el('label'), box = el('input'), st = states.find(x => x.url === u);
@@ -3826,7 +3930,31 @@
     document.addEventListener('pointerdown', e => { if (!$('keepPanel').hidden && !$('keepRow').contains(e.target)) showKeep(false); });
     setInterval(() => { if (!$('keepPanel').hidden) drawKeep(); }, 1500); // (how each relay is doing, while I look)
     // (a dialogue not yet begun takes the choice I made last)
-    const keepFresh = () => { if (HOME && !nodes.size) { keep(ROOM, relayList((settings.keepOn || []).join(' '))); rehold(); } showKeep(false); };
+    const keepFresh = () => {
+      // (private rooms made for a dialogue that was never begun are let go)
+      for (const [room, p] of Object.entries(privs)) if (p.fresh && room !== ROOM && !localStorage.getItem(`dialogue:tree:${room}`)) delete privs[room];
+      if (HOME && !nodes.size) {
+        keep(ROOM, relayList((settings.keepOn || []).join(' ')));
+        // (a new dialogue is for me and my assistant alone if that is what I chose last: a fresh key, in no link)
+        if (settings.readBy === 'mine' && keyedAssistants().length) privs[ROOM] = { secret: Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join(''), with: keyedAssistants(), t: Date.now(), fresh: true };
+        rehold();
+      }
+      keepPrivs();
+      showKeep(false);
+    };
+    // Choosing who can read a new dialogue: it is begun again as a room of the chosen kind.
+    const chooseReaders = kind => {
+      if (!(HOME && !nodes.size) || (settings.readBy || 'link') === kind) return;
+      settings.readBy = kind;
+      store.set('dialogue:settings', settings);
+      const draft = $('replyInput').value;
+      delete privs[ROOM];
+      openRoom({ home: true });
+      $('replyInput').value = draft;
+      showKeep(true);
+    };
+    $('keepLink').addEventListener('change', () => chooseReaders('link'));
+    $('keepMine').addEventListener('change', () => chooseReaders('mine'));
 
     $('copyBtn').addEventListener('click', async () => {
       const btn = $('copyBtn');
@@ -3938,7 +4066,7 @@
       cameFrom = null;
       notice = '';
       const old = room;
-      room = presence = sendNodes = sendDraftTo = sendCursor = null;
+      room = presence = sendNodes = sendDraftTo = sendCursor = sendKnock = null;
       if (held) { held.close(); held = null; }
       rehold = () => {};
       clearCursors();
@@ -3955,6 +4083,7 @@
       VISIT = HOME ? null : next.at || null;
       TREE_KEY = `dialogue:tree:${ROOM}`;
       loadTree();
+      cameBy.length = 0;
       visit = visitFor(VISIT);
       awaitingFirst = nodes.size === 0;
       input.value = '';
@@ -4022,6 +4151,17 @@
         row.append(a, forget);
         list.append(row);
       });
+      // (private dialogues I hold the key of and have not read anything in yet)
+      const shownRooms = new Set(knownDialogues().map(k => k.room));
+      for (const room of Object.keys(privs)) if (!shownRooms.has(room) && !privs[room].fresh) {
+        const a = el('a', 'side-item' + (room === ROOM ? ' current' : ''));
+        a.append(el('span', '', 'A private dialogue, nothing in it yet'));
+        a.href = BASE + encodeURIComponent(room);
+        const row = el('div', 'side-row');
+        row.append(a);
+        list.append(row);
+      }
+      list.querySelectorAll('a.side-item').forEach(a => { const room = decodeURIComponent(a.getAttribute('href').slice(BASE.length)); if (privs[room]) { a.classList.add('private'); a.title = 'private: only its people hold its key · ' + a.title; } });
       if (!list.children.length) list.append(el('p', 'side-none', 'No dialogues here yet.'));
     }
     function setSide(open) {

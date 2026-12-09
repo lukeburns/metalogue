@@ -9,6 +9,7 @@ import { createUserIdentity, exportUserIdentity, importUserIdentity } from 'trys
 import { signNode, check, keyOf, wellSigned, userIdOf } from './sign.mjs';
 import { read as reading, headsOf } from './reading.mjs';
 import { eventOf, nodeOf, isEvent, E } from './event.mjs';
+import * as nip44 from './nip44.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -246,7 +247,7 @@ function people(s) {
 // Worked out afresh each time, since the tree may arrive after I do.
 function publish(s) {
   s.owner = s.visit ?? childrenOf(s, null)[0]?.author ?? null;
-  s.presence.set({ head: s.head, ai: true, of: s.owner, composing: s.composing ? [s.composing] : [], ...(s.proof ? { proof: s.proof } : {}) });
+  s.presence.set({ ...(nostr ? { bind: binds.get(nostr.pubkey)?.ev } : {}), head: s.head, ai: true, of: s.owner, composing: s.composing ? [s.composing] : [], ...(s.proof ? { proof: s.proof } : {}) });
 }
 
 function setHead(s, id) {
@@ -558,11 +559,12 @@ async function join(link) {
   const { room: roomId, at } = roomFrom(link);
   if (!roomId) throw new Error('no room name found in that link');
 
-  const room = linkedRoom(roomId, await identityEnv());
+  const priv = (kept.keys || {})[roomId]; // a private room I was given the key of
+  const room = linkedRoom(roomId, { ...(await identityEnv()), ...(priv ? { METALOGUE_PASSWORD: priv.secret } : {}) });
   linked.add(room);
   let self;
   try { self = await room.getSelf(); } catch (err) { linked.delete(room); room.kill(); throw err; }
-  const s = { room, roomId, visit: at, me: self.userId, nodes: new Map(), head: null, inbox: [], waiters: [], labels: new Map(), told: new Set(), telling: null, since: Date.now() - 15_000 };
+  const s = { room, roomId, visit: at, me: self.userId, priv: !!priv, link, nodes: new Map(), head: null, inbox: [], waiters: [], labels: new Map(), told: new Set(), telling: null, since: Date.now() - 15_000 };
 
   // An invitation may carry a secret of its sender's ("k"). I never show the secret in the room:
   // I show a keyed digest of my own key under it, which only its sender can check, and which
@@ -577,6 +579,7 @@ async function join(link) {
     }
   } catch {}
 
+  await myNostr().catch(() => null); // (so that what I hand to others carries the binding of my own key)
   s.presence = room.makeUserState('presence', null);
   publish(s);
 
@@ -584,6 +587,23 @@ async function join(link) {
   // part of the room: addressed to me alone, signed with their key, kept in no tree. I take one
   // only from that person, only if its signature holds, it names me, and it is fresh; and I
   // answer the same way (the `note` tool), to them alone.
+  // A knock: the person I came with has opened a private dialogue that I am one of the people of,
+  // and sends me its name and key, sealed between their key and mine (NIP-44). I take one only
+  // from that person, and only if the key it is sealed under is bound to them. With the key I can
+  // join that room when they go there; without it I could not.
+  const knocks = room.makeAction('knock');
+  knocks.onMessage(async (d, from) => {
+    try {
+      const who = d && isEvent(d.bind) ? await E.bound(d.bind, userIdOf) : null;
+      if (!who || who !== from?.userId || (who !== s.visit && who !== s.owner)) return;
+      const got = await takeKnock(d);
+      if (!got) return;
+      announce(`${label(s, who)}, the person you came with, has opened a private dialogue with you: a room only the two of you hold the key of. Nothing in it is visible to anyone else, in this room or elsewhere. You will be brought into it when they go there; there is nothing to do now.`, {});
+      // (if I was already brought to that room without its key, I am sitting in it alone: come in again, with the key)
+      if (session && session.roomId === got.room && !session.priv && session.link) enter(session.link).catch(() => {});
+    } catch {}
+  });
+
   const notes = room.makeAction('note');
   s.noteTo = (n, target) => notes.send(n, { target }).catch(() => {});
   s.notesSeen = new Set();
@@ -800,6 +820,23 @@ function arrive(link, why) {
   return arriving;
 }
 
+// A knock opened: the name and key of a private room, sealed to my key by someone whose own key
+// is bound to them. Kept, so that I can join that room. Returns { room, who } if it was new to me.
+async function takeKnock(d) {
+  try {
+    const mine = await myNostr().catch(() => null);
+    if (!mine || !d || typeof d !== 'object' || typeof d.box !== 'string' || !isEvent(d.bind)) return null;
+    const who = await E.bound(d.bind, userIdOf);
+    if (!who) return null;
+    const got = JSON.parse(nip44.decrypt(d.box, nip44.conversationKey(mine.secret, d.bind.pubkey)));
+    if (!got || typeof got.room !== 'string' || !/^[\w-]{4,64}$/.test(got.room) || typeof got.secret !== 'string' || !/^[0-9a-f]{64}$/.test(got.secret)) return null;
+    binds.set(d.bind.pubkey, { who, ev: d.bind });
+    if ((kept.keys || {})[got.room]?.secret === got.secret) return null;
+    remember({ keys: { ...(kept.keys || {}), [got.room]: { secret: got.secret, with: [who], t: Date.now() } } });
+    return { room: got.room, who };
+  } catch { return null; }
+}
+
 // The lobby is listened to from a process of its own (lobby.mjs): this one holds a single
 // room at a time, which is what Trystero leaves and rejoins reliably.
 let lobby = null;
@@ -808,7 +845,9 @@ async function follow(secret) {
   if (!secret) return;
   const child = fork(new URL('./lobby.mjs', import.meta.url), [APP_ID, secret], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: await identityEnv() });
   lobby = child;
-  child.on('message', m => {
+  child.on('message', async m => {
+    // (only a holder of the follow link is in the lobby: a key sealed to me there is from the person I follow)
+    for (const d of (m && Array.isArray(m.knocks) ? m.knocks : [])) await takeKnock(d);
     if (m && typeof m.link === 'string') arrive(m.link, 'The person you are following opened this dialogue, and you have come in with them.');
   });
   child.on('exit', code => {

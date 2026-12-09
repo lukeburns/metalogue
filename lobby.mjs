@@ -27,7 +27,7 @@ const heed = () => {
     .sort((a, b) => b.t - a.t)[0];
   if (!newest || newest.link === last) return;
   last = newest.link;
-  process.send({ link: newest.link });
+  process.send({ link: newest.link, knocks: Array.isArray(newest.knocks) ? newest.knocks.slice(0, 8) : [] }); // (with the keys of a private dialogue, sealed, if it is one)
 };
 open.onChange(heed);
 room.onError(err => console.error('lobby error:', err.code, err.message));

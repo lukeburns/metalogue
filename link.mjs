@@ -17,7 +17,9 @@ const tell = m => { try { process.send(m); } catch {} };
 // The assistant's own lasting identity, if the peer gave one; otherwise a passing one.
 const key = process.env.METALOGUE_IDENTITY;
 const identity = key ? await importUserIdentity(key) : 'none';
-const room = joinRoom({ appId, rtcPolyfill: RTCPeerConnection, identity }, roomId);
+// (a private room's key, if I hold it: without it the peers of that room cannot be joined)
+const password = process.env.METALOGUE_PASSWORD || undefined;
+const room = joinRoom({ appId, rtcPolyfill: RTCPeerConnection, identity, ...(password ? { password } : {}) }, roomId);
 const states = new Map(), actions = new Map();
 room.onPeerJoin(({ peerId }) => tell({ joined: peerId }), { replay: true });
 room.onError(err => tell({ error: { code: err.code, message: err.message } }));

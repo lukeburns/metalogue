@@ -27,8 +27,9 @@ const te = new TextEncoder();
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 
 // What a room's address gives: its key (the public half is what relays know it by), and the means to seal and open.
-export async function roomKeys(appId, room) {
-  const secret = hex(sha256(te.encode(`metalogue/hold:${appId}:${room}`))), pubkey = E.pubkeyOf(secret);
+// (A private room's key is not in its address: `own` is the secret its people hold.)
+export async function roomKeys(appId, room, own = null) {
+  const secret = hex(sha256(te.encode(own ? `metalogue/hold-private:${appId}:${room}:${own}` : `metalogue/hold:${appId}:${room}`))), pubkey = E.pubkeyOf(secret);
 
   // An event of the room, as the gift wrap a relay is given.
   // The key a wrap is signed with is for that wrap alone, and to anyone without the address
