@@ -645,10 +645,11 @@
     /* on a dialogue not yet begun: where it will be kept */
     .keep-row { display: inline-flex; position: relative; }
     body.fresh .keep-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
-    body:not(.fresh) .keep-panel .only-fresh, body.fresh .keep-panel .only-begun { display: none; }
     .keep-row > .link-btn { font-size: 0.78rem; }
     .keep-panel { position: absolute; top: 100%; right: 0; z-index: 5; width: min(24rem, 86vw); margin-top: 0.4rem; padding: 0.8rem 0.9rem; background: var(--field); border: 1px solid var(--hairline); border-radius: 6px; font-family: var(--font-sans); font-size: 0.8rem; text-align: left; }
-    .keep-panel .hint { margin: 0 0 0.6rem; }
+    .keep-panel h4 { margin: 0 0 0.35rem; font-size: 0.68rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
+    .keep-panel h4:not(:first-child) { margin-top: 0.9rem; }
+    .keep-panel label.unbuilt { color: var(--soft); cursor: default; }
     .keep-panel label { display: flex; align-items: baseline; gap: 0.45rem; padding: 0.12rem 0; cursor: pointer; }
     .keep-panel label .state { margin-left: auto; color: var(--soft); font-size: 0.72rem; }
     .keep-panel label .state.bad { color: var(--now); }
@@ -754,10 +755,14 @@
       <div id="keepRow" class="keep-row">
         <button type="button" id="keepBtn" class="link-btn" title="where this dialogue will live" aria-expanded="false"></button>
         <div id="keepPanel" class="keep-panel" hidden>
-          <p class="hint">A dialogue lives in the browsers of those in it. Tick a relay and it is also kept there, encrypted under its address, so it can be read and written when no one else is around. The relay sees how much is kept, not what or whose.</p>
-          <p class="hint only-begun">Ticking a relay puts this dialogue there from now on, all of it. Unticking only stops: what a relay already holds, and what anyone has read, cannot be taken back. "copy invite link" carries where it is kept.</p>
+          <h4>Kept in</h4>
+          <label title="a dialogue always lives in the browsers of the people in it"><input type="checkbox" checked disabled /> <span>Our browsers</span></label>
           <div id="keepList"></div>
           <input type="text" id="keepAdd" placeholder="add a relay: wss://…" spellcheck="false" autocomplete="off" />
+          <h4>Read by</h4>
+          <label title="encrypted under the dialogue's address: whoever has the link can read it, and nobody else, wherever it is kept"><input type="radio" name="keepWho" checked /> <span>Anyone with the link</span></label>
+          <label class="unbuilt"><input type="radio" name="keepWho" disabled /> <span>Only people I name</span><span class="state">soon</span></label>
+          <label class="unbuilt"><input type="radio" name="keepWho" disabled /> <span>Anyone at all</span><span class="state">soon</span></label>
         </div>
       </div>
       <div class="composer-footer">
@@ -3764,16 +3769,16 @@
     const offered = () => [...new Set([...DEFAULT_RELAYS, ...relayList(settings.relays), ...keptOf(ROOM)])];
     function drawKeep() {
       const now = keptOf(ROOM), states = held ? held.state() : [];
-      const begun = !(HOME && !nodes.size);
-      $('keepBtn').textContent = now.length ? `${begun ? 'kept' : 'Kept'} on ${now.map(relayName).join(', ')}` : begun ? 'kept by those in it' : 'Kept only by those in it';
+      $('keepBtn').textContent = `${['our browsers', ...now.map(relayName)].join(' + ')} · anyone with the link`; // (the two answers: where it is kept, who can read it)
       if ($('keepPanel').hidden) return;
       $('keepList').replaceChildren(...offered().map(u => {
         const row = el('label'), box = el('input'), st = states.find(x => x.url === u);
+        row.title = 'a relay: keeps the dialogue, encrypted, so it is there when no one else is. Unticking stops writing there; it does not erase what is held.';
         box.type = 'checkbox';
         box.checked = now.includes(u);
         box.addEventListener('change', () => setKept(box.checked ? [...keptOf(ROOM), u] : keptOf(ROOM).filter(x => x !== u)));
         row.append(box, el('span', '', relayName(u)));
-        const state = el('span', 'state' + (st && st.refused ? ' bad' : ''), !st ? '' : st.refused ? 'refuses: ' + st.refused.slice(0, 40) : st.ready ? 'connected' : 'connecting…');
+        const state = el('span', 'state' + (st && st.refused ? ' bad' : ''), !st ? '' : st.refused ? 'refuses: ' + st.refused.slice(0, 40) : st.ready ? (st.has ? `holds ${st.has}` : 'holds none') : 'connecting…');
         row.append(state);
         if (!DEFAULT_RELAYS.includes(u)) row.append(button('link-btn', 'remove', e => {
           e.preventDefault();
