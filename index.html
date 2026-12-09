@@ -3764,6 +3764,7 @@
 
     // The choice of where a new dialogue is kept, under the box of one not yet begun: a line
     // that says it, opening a small panel of relays to tick, add to and remove from.
+    const erased = new Map(); // room and relay -> what came of asking it to delete
     const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net'];
     const relayName = u => u.replace(/^wss?:\/\//, '').replace(/\/$/, '');
     const offered = () => [...new Set([...DEFAULT_RELAYS, ...relayList(settings.relays), ...keptOf(ROOM)])];
@@ -3773,13 +3774,25 @@
       if ($('keepPanel').hidden) return;
       $('keepList').replaceChildren(...offered().map(u => {
         const row = el('label'), box = el('input'), st = states.find(x => x.url === u);
-        row.title = 'a relay: keeps the dialogue, encrypted, so it is there when no one else is. Unticking stops writing there; it does not erase what is held.';
+        row.title = 'a relay: keeps the dialogue, encrypted, so it is there when no one else is. Unticking stops writing there. "erase" asks it to delete what it holds, then asks what it still gives out.';
         box.type = 'checkbox';
         box.checked = now.includes(u);
-        box.addEventListener('change', () => setKept(box.checked ? [...keptOf(ROOM), u] : keptOf(ROOM).filter(x => x !== u)));
+        box.addEventListener('change', () => { erased.delete(ROOM + ' ' + u); setKept(box.checked ? [...keptOf(ROOM), u] : keptOf(ROOM).filter(x => x !== u)); });
         row.append(box, el('span', '', relayName(u)));
         const state = el('span', 'state' + (st && st.refused ? ' bad' : ''), !st ? '' : st.refused ? 'refuses: ' + st.refused.slice(0, 40) : st.ready ? (st.has ? `holds ${st.has}` : 'holds none') : 'connecting…');
+        const was = erased.get(ROOM + ' ' + u);
+        if (was && !now.includes(u)) { state.textContent = was.text; state.classList.toggle('bad', !was.gone); }
         row.append(state);
+        // (asking a relay to delete what it holds of this dialogue, and then asking it what it still gives out)
+        if (now.includes(u) && st && st.ready && st.has) row.append(button('link-btn', 'erase', async e => {
+          e.preventDefault();
+          const room = ROOM, mine = held;
+          erased.set(room + ' ' + u, { text: 'asking…', gone: true });
+          state.textContent = 'asking…';
+          const { asked, left } = await mine.forget(u);
+          erased.set(room + ' ' + u, left === 0 ? { text: 'erased: holds none', gone: true } : left === null ? { text: 'asked; no answer', gone: false } : { text: `asked; still holds ${left}`, gone: false });
+          if (room === ROOM) setKept(keptOf(ROOM).filter(x => x !== u));
+        }));
         if (!DEFAULT_RELAYS.includes(u)) row.append(button('link-btn', 'remove', e => {
           e.preventDefault();
           settings.relays = relayList(settings.relays).filter(x => x !== u).join(' ');

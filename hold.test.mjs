@@ -44,3 +44,14 @@ test('another room cannot open it, and a changed one does not open', async () =>
   assert.equal(await other.open({ ...outer, tags: [['p', other.pubkey]] }), null);
   assert.equal(await k.open({ ...outer, content: outer.content.slice(0, 60) + (outer.content[60] === 'A' ? 'B' : 'A') + outer.content.slice(61) }), null);
 });
+
+test('whoever has the address can ask, in the name of a wrap itself, for it to be deleted; no one else can', async () => {
+  const k = await roomKeys('app', 'room-one'), other = await roomKeys('app', 'room-two'), outer = await k.seal(await make('to be taken back'));
+  const del = await k.unsay(outer);
+  assert.equal(await E.verify(del), 'ok');
+  assert.equal(del.kind, 5);
+  assert.equal(del.pubkey, outer.pubkey);
+  assert.deepEqual(del.tags[0], ['e', outer.id]);
+  assert.equal(await other.unsay(outer), null);
+  assert.equal((await k.unsay({ id: outer.id, pubkey: outer.pubkey, content: outer.content.slice(0, 44) })).pubkey, outer.pubkey); // (the start of the content is enough)
+});
