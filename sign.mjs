@@ -29,6 +29,7 @@ export function payloadOf(n) {
   if (n.vouch !== undefined) said.push('vouch:' + n.vouch);
   if (n.move !== undefined) said.push('move:' + n.move + ':' + (n.upto ?? '') + ':' + n.to);
   if (n.folds !== undefined) said.push('folds:' + n.folds.join(','));
+  if (n.saw !== undefined) said.push('saw:' + n.saw.join(','));
   return te.encode(JSON.stringify(said));
 }
 

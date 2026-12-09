@@ -850,7 +850,7 @@
     import { finalText } from './trace/record.js';
     import { createScrubber } from './trace/scrubber.js';
     import { signNode, check, keyOf, wellSigned } from './sign.mjs';
-    import { read } from './reading.mjs';
+    import { read, headsOf } from './reading.mjs';
 
     // ───────────────────────── the tree ─────────────────────────
     // Append-only set of immutable nodes: { id, parent, content, author, t, revises?, trace? }
@@ -1024,6 +1024,8 @@
         // retire / reopen: its writer closes, or opens again, the line it is written into (see index).
         && (n.retire === undefined || n.retire === true) && (n.reopen === undefined || n.reopen === true)
         // folds: a version that gathers the messages after it into itself; while it is the version read, they are not shown beside it
+        // saw: the latest things its writer held when writing it (see reading.mjs)
+        && (n.saw === undefined || (Array.isArray(n.saw) && n.saw.length <= 256 && n.saw.every(x => typeof x === 'string' && x.length <= 64)))
         && (n.folds === undefined || (Array.isArray(n.folds) && n.folds.length <= 32 && n.folds.every(x => typeof x === 'string' && x.length <= 64)))
         // move: a mark that a run of messages (`move` to `upto`) is to be read as a branch leaving from `to`
         && (n.move === undefined || (typeof n.move === 'string' && n.move.length <= 64 && typeof n.to === 'string' && n.to.length <= 64 && (n.upto === undefined || (typeof n.upto === 'string' && n.upto.length <= 64))))
@@ -1183,7 +1185,7 @@
           if (held.sig === undefined && n.sig !== undefined && n.content === held.content && n.author === held.author && n.t === held.t) {
             held.key = n.key; held.sig = n.sig; proof.delete(held.id); mended = true;
             // ...and with it whatever else a page older than these fields dropped in passing it on
-            for (const k of ['seen', 'fork', 'quotes', 'over', 'retire', 'reopen', 'since', 'of', 'vouch', 'move', 'upto', 'to', 'folds']) if (held[k] === undefined && n[k] !== undefined) { held[k] = k === 'quotes' ? n.quotes.map(q => ({ id: q.id, text: q.text })) : n[k]; ix = null; }
+            for (const k of ['seen', 'fork', 'quotes', 'over', 'retire', 'reopen', 'since', 'of', 'vouch', 'move', 'upto', 'to', 'folds', 'saw']) if (held[k] === undefined && n[k] !== undefined) { held[k] = k === 'quotes' ? n.quotes.map(q => ({ id: q.id, text: q.text })) : n[k]; ix = null; }
           }
           continue;
         }
@@ -1202,6 +1204,7 @@
         if (n.vouch !== undefined) clean.vouch = n.vouch;
         if (n.move !== undefined) { clean.move = n.move; clean.to = n.to; if (n.upto !== undefined) clean.upto = n.upto; }
         if (n.folds !== undefined) clean.folds = [...n.folds];
+        if (n.saw !== undefined) clean.saw = [...n.saw];
         if (n.reopen) clean.reopen = true;
         const trace = n.trace === undefined ? null : cleanTrace(n.trace, n.content);
         if (trace) clean.trace = trace;
@@ -1542,6 +1545,7 @@
       if (move) { node.move = move; node.to = to; if (upto) node.upto = upto; }
       if (reopen) node.reopen = true;
       if (folds && folds.length) node.folds = folds.slice(0, 32);
+      node.saw = headsOf(nodes); // what I held when I wrote this: it is by this, not by clocks, that later rules know what I had seen
       if (trace) node.trace = trace;
       absorb([node]);
       // Signed, then sent: it goes out carrying its signature. (My AI's words go out under my key too.)

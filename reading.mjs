@@ -12,6 +12,15 @@
 
 const AI_SUFFIX = '/ai';
 
+// What a new message or mark records as `saw`: the latest things its writer holds, meaning
+// those that nothing else they hold points back to. Following `saw`, `parent` and `revises`
+// back from a message reaches everything its writer knew of when they wrote it.
+export function headsOf(nodes) {
+  const pointed = new Set();
+  for (const n of nodes.values()) { if (n.parent) pointed.add(n.parent); if (n.revises) pointed.add(n.revises); for (const s of n.saw || []) pointed.add(s); }
+  return [...nodes.values()].filter(n => !pointed.has(n.id)).sort((a, b) => b.t - a.t || (a.id < b.id ? -1 : 1)).slice(0, 256).map(n => n.id);
+}
+
 export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
   const canonOf = new Map();
   for (const n of nodes.values()) {
@@ -39,7 +48,31 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
     if (!kids.has(p)) kids.set(p, []);
     kids.get(p).push(n);
   }
-  for (const list of [...versions.values(), ...kids.values()]) list.sort((a, b) => a.t - b.t);
+  for (const list of kids.values()) list.sort((a, b) => a.t - b.t);
+  // The versions of a place stand in the order they were made from one another: one made from
+  // another comes after it. Only versions made from the same one, by people out of sight of
+  // each other, are set in order of their clocks. The last is how the place reads by default.
+  const made = new Map();
+  const depth = n => { if (made.has(n.id)) return made.get(n.id); made.set(n.id, 0); const from = n.revises && nodes.get(n.revises); const d = from ? depth(from) + 1 : 0; made.set(n.id, d); return d; };
+  for (const list of versions.values()) list.sort((a, b) => depth(a) - depth(b) || a.t - b.t || (a.id < b.id ? -1 : 1));
+  // Whether the writer of `a` had seen `b`. A message that records what its writer saw is
+  // taken at its word, and clocks are not consulted; one from before that was recorded falls
+  // back on its clock.
+  const pasts = new Map();
+  const past = n => {
+    if (pasts.has(n.id)) return pasts.get(n.id);
+    const seen = new Set(), todo = [n];
+    while (todo.length) { const m = todo.pop(); for (const id of [m.parent, m.revises, ...(m.saw || [])]) if (id && !seen.has(id)) { seen.add(id); const k = nodes.get(id); if (k) todo.push(k); } }
+    pasts.set(n.id, seen);
+    return seen;
+  };
+  const after = (a, b) => (a.saw !== undefined ? past(a).has(b.id) : a.t > b.t);
+  // (marks, set so that one which saw another comes after it; the rest by clock, then by id)
+  const inOrder = list => {
+    const left = [...list].sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : 1)), out = [];
+    while (left.length) { const i = left.findIndex(n => !left.some(m => m !== n && n.saw !== undefined && past(n).has(m.id))); out.push(...left.splice(i < 0 ? 0 : i, 1)); }
+    return out;
+  };
   if (!rooms) return { canonOf, versions, kids };
 
   // Rooms. A line is a room: a message written into it stays in it, whoever else wrote at
@@ -132,7 +165,7 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
   // were taken from closes up, with a dotted line left where they were.
   const cuts = new Map(); // the message a run was taken from after -> the first messages of the runs
   const movedFrom = new Map(); // first message of a moved run -> the message it used to follow
-  for (const n of marks.filter(m => m.move).sort((a, b) => a.t - b.t)) {
+  for (const n of inOrder(marks.filter(m => m.move))) {
     const first = at(n.move), last = at(n.upto ?? n.move), to = at(n.to);
     const list = lines.get(lineOf.get(first));
     if (!list || !nodes.has(to) || lineOf.get(last) !== lineOf.get(first)) continue;
@@ -141,7 +174,7 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
     const run = list.slice(i, j + 1), inRun = new Set(run.map(m => m.id));
     // What was written into the run after it was moved belongs to it too: a later message that
     // answers one of the run's goes with the run, not with the thread it was taken from.
-    for (const m of list.slice(j + 1)) if (m.t > n.t && inRun.has(par(m))) { run.push(m); inRun.add(m.id); }
+    for (const m of list.slice(j + 1)) if (after(m, n) && inRun.has(par(m))) { run.push(m); inRun.add(m.id); }
     let cyc = false;
     for (let c = to, hops = 0; c && hops < 10000; c = up.get(c) ?? null, hops++) if (inRun.has(c)) { cyc = true; break; }
     if (cyc) continue;
@@ -160,16 +193,24 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
     wire();
   }
   const closed = new Map(); // line -> { from, note }: where its retired stretch begins
-  for (const n of marks.sort((a, b) => a.t - b.t)) {
+  // A thread is closed while some closing of it stands: one made by someone who may, and not
+  // seen by an opening from someone who may. So an opening undoes exactly the closings its
+  // writer knew of; a closing made elsewhere at the same moment still stands.
+  const closings = new Map(), openings = new Map(); // thread -> its marks
+  for (const n of inOrder(marks.filter(m => m.retire || m.reopen))) {
     const place = at(n.id), list = lines.get(lineOf.get(place));
     if (!list) continue;
-    const j = list.findIndex(m => m.id === place), was = closed.get(list);
-    if (n.vouch || n.move) continue;
+    const j = list.findIndex(m => m.id === place);
+    if (j < 0) continue;
     if (n.retire) {
       const named = n.since === undefined ? -1 : list.findIndex(m => m.id === at(n.since));
       const i = named >= 0 && named <= j ? named : stretch(list, j);
-      if (may(n.author, list, i, j + 1)) closed.set(list, { from: i, note: n });
-    } else if (was && may(n.author, list, was.from, list.length)) closed.delete(list);
+      if (may(n.author, list, i, j + 1)) { if (!closings.has(list)) closings.set(list, []); closings.get(list).push({ from: i, note: n }); }
+    } else { if (!openings.has(list)) openings.set(list, []); openings.get(list).push(n); }
+  }
+  for (const [list, shuts] of closings) {
+    const stand = shuts.filter(c => !(openings.get(list) || []).some(o => after(o, c.note) && may(o.author, list, c.from, list.length)));
+    if (stand.length) closed.set(list, stand.reduce((a, b) => (b.from < a.from ? b : a), stand[stand.length - 1])); // (the widest, and of equals the latest)
   }
   const notes = new Map(); // first message of a retired stretch -> the mark that closed it
   for (const [list, { from, note }] of closed) { retired.add(list[from].id); notes.set(list[from].id, note); for (const n of list.slice(from)) shutAt.add(n.id); }

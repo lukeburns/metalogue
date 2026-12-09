@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fork } from 'node:child_process';
 import { createUserIdentity, exportUserIdentity, importUserIdentity } from 'trystero';
 import { signNode, check, keyOf, wellSigned } from './sign.mjs';
-import { read as reading } from './reading.mjs';
+import { read as reading, headsOf } from './reading.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -124,6 +124,7 @@ function absorb(s, list) {
         if (typeof n.of === 'string' && n.of.length <= 64) held.of = n.of;
         if (typeof n.vouch === 'string' && n.vouch.length <= 64) held.vouch = n.vouch;
         if (typeof n.move === 'string' && typeof n.to === 'string') { held.move = n.move; held.to = n.to; if (typeof n.upto === 'string') held.upto = n.upto; }
+        if (held.saw === undefined && (Array.isArray(n.saw) && n.saw.length <= 256 && n.saw.every(x => typeof x === 'string' && x.length <= 64))) held.saw = [...n.saw];
         if (held.folds === undefined && (Array.isArray(n.folds) && n.folds.length <= 32 && n.folds.every(x => typeof x === 'string' && x.length <= 64))) held.folds = [...n.folds];
         if (n.retire === true) held.retire = true;
         if (n.reopen === true) held.reopen = true;
@@ -145,6 +146,7 @@ function absorb(s, list) {
     if (typeof n.of === 'string' && n.of.length <= 64) clean.of = n.of;
     if (typeof n.vouch === 'string' && n.vouch.length <= 64) clean.vouch = n.vouch;
     if (typeof n.move === 'string' && typeof n.to === 'string' && n.move.length <= 64 && n.to.length <= 64) { clean.move = n.move; clean.to = n.to; if (typeof n.upto === 'string' && n.upto.length <= 64) clean.upto = n.upto; }
+    if ((Array.isArray(n.saw) && n.saw.length <= 256 && n.saw.every(x => typeof x === 'string' && x.length <= 64))) clean.saw = [...n.saw];
     if ((Array.isArray(n.folds) && n.folds.length <= 32 && n.folds.every(x => typeof x === 'string' && x.length <= 64))) clean.folds = [...n.folds];
     if (n.retire === true) clean.retire = true;
     if (n.retire === true && typeof n.since === 'string' && n.since.length <= 64) clean.since = n.since;
@@ -883,6 +885,7 @@ server.registerTool('say', {
       if (was) {
         const mark = { id: crypto.randomUUID(), parent: end, content: 'Reopened.', author: node.author, t: Date.now(), reopen: true };
         if (s.visit) mark.of = s.visit;
+        mark.saw = headsOf(s.nodes);
         const sg0 = await mySigner().catch(() => null);
         if (sg0) { await signNode(mark, sg0.key, sg0.sign); proof.set(mark.id, 'ok'); }
         absorb(s, [mark]);
@@ -928,6 +931,7 @@ server.registerTool('say', {
         .filter(place => current(s, place).content.replace(/\s+/g, ' ').includes(probe));
       if (hits.length === 1 && (node.quotes || []).length < 12) node.quotes = [...(node.quotes || []), { id: current(s, hits[0]).id, text: words }];
     }
+    node.saw = headsOf(s.nodes); // what I held when I wrote this
     const sg = await mySigner().catch(() => null);
     if (sg) { await signNode(node, sg.key, sg.sign); proof.set(node.id, 'ok'); }
     absorb(s, [node]);

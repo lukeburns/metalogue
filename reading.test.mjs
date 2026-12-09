@@ -55,3 +55,33 @@ test('adding a message never removes one: every message held is still read somew
     for (const n of all.slice(0, k)) assert.ok(x.canonOf.has(n.id));
   }
 });
+
+// "Before" means "was seen by", not "has an earlier clock".
+const reading = list => read(new Map(list.map(n => [n.id, n])), () => 'ok');
+const thread = () => { clock = 1000; return [msg('a1', null, A), msg('a2', 'a1', B, { seen: [] }), msg('f1', 'a1', B, { fork: true, seen: [] }), msg('f2', 'f1', B, { seen: [] })]; };
+
+test('an opening undoes the closings its writer had seen, whatever the clocks say', () => {
+  const close = { ...msg('r1', 'f2', B, { retire: true, since: 'f1', saw: ['f2', 'a2'] }), t: 9000 };
+  const open = { ...msg('o1', 'f2', B, { reopen: true, saw: ['r1'] }), t: 10 }; // a clock far behind
+  assert.equal(reading([...thread(), close, open]).shutAt.size, 0);
+});
+
+test('a closing its writer had not seen is not undone by an opening, whatever the clocks say', () => {
+  const close1 = msg('r1', 'f2', B, { retire: true, since: 'f1', saw: ['f2', 'a2'] });
+  const open = { ...msg('o1', 'f2', B, { reopen: true, saw: ['r1'] }), t: 99999 }; // a clock far ahead
+  const close2 = msg('r2', 'f2', B, { retire: true, since: 'f1', saw: ['f2', 'a2'] }); // made without sight of the opening
+  assert.ok(reading([...thread(), close1, open, close2]).shutAt.has('f2'));
+});
+
+test('a version made from another comes after it, whatever the clocks say', () => {
+  const v2 = { ...msg('a2v2', 'a1', A, { revises: 'a2' }), t: 5 }, v3 = { ...msg('a2v3', 'a1', B, { revises: 'a2v2' }), t: 1 };
+  assert.deepEqual(reading([...thread(), v3, v2]).versions.get('a2').map(n => n.id), ['a2', 'a2v2', 'a2v3']);
+});
+
+test('headsOf names what nothing else points back to, and a message that saw them leaves only itself', async () => {
+  const { headsOf } = await import('./reading.mjs');
+  const nodes = new Map(thread().map(n => [n.id, n]));
+  assert.deepEqual(headsOf(nodes).sort(), ['a2', 'f2']);
+  nodes.set('n1', msg('n1', 'f2', A, { seen: [], saw: headsOf(nodes) }));
+  assert.deepEqual(headsOf(nodes), ['n1']);
+});
