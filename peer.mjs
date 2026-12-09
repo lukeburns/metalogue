@@ -5,7 +5,9 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fork } from 'node:child_process';
-import { createUserIdentity, exportUserIdentity } from 'trystero';
+import { createUserIdentity, exportUserIdentity, importUserIdentity } from 'trystero';
+import { signNode, check, keyOf, wellSigned } from './sign.mjs';
+import { read as reading } from './reading.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -29,38 +31,39 @@ function valid(n) {
     && typeof n.author === 'string' && n.author.length <= 80
     && typeof n.t === 'number'
     && (n.revises === undefined || (typeof n.revises === 'string' && n.revises.length <= 64))
-    && (n.also === undefined || (Array.isArray(n.also) && n.also.length <= 4 && n.also.every(x => typeof x === 'string' && x.length <= 64)));
+    && (n.also === undefined || (Array.isArray(n.also) && n.also.length <= 4 && n.also.every(x => typeof x === 'string' && x.length <= 64)))
+    && (n.seen === undefined || (Array.isArray(n.seen) && n.seen.length <= 8 && n.seen.every(x => typeof x === 'string' && x.length <= 64)))
+    && (n.fork === undefined || n.fork === true)
+    && (n.quote === undefined || (n.quote && typeof n.quote === 'object' && typeof n.quote.id === 'string' && n.quote.id.length <= 64
+      && typeof n.quote.text === 'string' && n.quote.text.length > 0 && n.quote.text.length <= 600))
+    && wellSigned(n)
+    && (n.quotes === undefined || (Array.isArray(n.quotes) && n.quotes.length <= 12 && n.quotes.every(q => q && typeof q === 'object'
+      && typeof q.id === 'string' && q.id.length <= 64 && typeof q.text === 'string' && q.text.length > 0 && q.text.length <= 600)));
 }
 
 // A node with `revises` is a rewrite: another version of that node, in the same place,
 // sharing the replies beneath it. A "place" is an original plus its rewrites, named by
-// the original's id.
+// the original's id. What the stored messages mean (places, threads, moves, what is retired
+// and who may open it) is decided in reading.mjs, the same module the page uses.
 function index(s) {
-  if (s.ix) return s.ix;
-  const canonOf = new Map();
-  for (const n of s.nodes.values()) {
-    let cur = n;
-    const seen = new Set();
-    while (cur.revises && s.nodes.has(cur.revises) && !seen.has(cur.id)) {
-      seen.add(cur.id);
-      cur = s.nodes.get(cur.revises);
-    }
-    canonOf.set(n.id, cur.id);
-  }
-  const at = id => canonOf.get(id) ?? id;
-  const versions = new Map();
-  const kids = new Map();
-  for (const n of s.nodes.values()) {
-    const c = at(n.id);
-    if (!versions.has(c)) versions.set(c, []);
-    versions.get(c).push(n);
-    if (c !== n.id) continue;
-    const p = n.parent === null ? null : at(n.parent);
-    if (!kids.has(p)) kids.set(p, []);
-    kids.get(p).push(n);
-  }
-  for (const list of [...versions.values(), ...kids.values()]) list.sort((a, b) => a.t - b.t);
-  return (s.ix = { canonOf, versions, kids });
+  return s.ix || (s.ix = reading(s.nodes, id => proof.get(id)));
+}
+
+// The message a place stands under in that reading; where its line now ends; and the latest
+// messages of the line besides a given one, which nothing in the line has yet come after.
+const upOf = (s, id) => index(s).up.get(canon(s, id)) ?? null;
+function tailOf(s, id) {
+  let c = canon(s, id);
+  const cont = index(s).cont, seen = new Set();
+  while (cont.has(c) && !seen.has(c)) { seen.add(c); c = cont.get(c); }
+  return c;
+}
+function looseEnds(s, at) {
+  const x = index(s);
+  const list = x.lines.get(x.lineOf.get(canon(s, at))) || [];
+  const followed = new Set();
+  for (const n of list) for (const p of x.before(n)) followed.add(p);
+  return list.filter(n => !followed.has(n.id) && n.id !== canon(s, at)).sort((a, b) => b.t - a.t).slice(0, 8).map(n => n.id);
 }
 
 const canon = (s, id) => index(s).canonOf.get(id) ?? id;
@@ -74,13 +77,33 @@ function lineage(s, id) {
   while (cur && !seen.has(cur.id)) {
     seen.add(cur.id);
     path.push(cur);
-    cur = cur.parent ? s.nodes.get(canon(s, cur.parent)) : null;
+    const u = upOf(s, cur.id);
+    cur = u ? s.nodes.get(u) : null;
   }
+  // A version that folds other messages into itself (`folds`) stands for them: they are not read beside it.
+  const hid = new Set();
+  for (const n of path) for (const f of current(s, n.id)?.folds || []) hid.add(canon(s, f));
+  if (hid.size) return path.reverse().filter(n => !hid.has(n.id) || n.id === canon(s, id));
   return path.reverse();
 }
 
 function childrenOf(s, parent) {
   return index(s).kids.get(parent === null ? null : canon(s, parent)) || [];
+}
+
+// What checking each message's signature found (see sign.mjs): 'ok', 'bad', or 'none' for
+// unsigned. Filled in as messages arrive; a message is not told of until it has been checked.
+const proof = new Map();
+const prove = async list => { for (const n of list) if (!proof.has(n.id)) proof.set(n.id, await check(n)); };
+const unproven = n => proof.get(n.id) === 'ok' ? '' : proof.get(n.id) === 'bad'
+  ? '   (ITS SIGNATURE DOES NOT HOLD: it may not be from who it appears to be)'
+  : proof.get(n.id) === 'none' ? '   (unsigned: who wrote it cannot be checked)' : '';
+let signer = null; // my own key, for signing what I say
+async function mySigner() {
+  if (signer) return signer;
+  if (!kept.identity) return null;
+  const identity = await importUserIdentity(kept.identity);
+  return (signer = { key: keyOf(identity.signPubJwk), sign: bytes => identity.sign(bytes) });
 }
 
 function absorb(s, list) {
@@ -91,11 +114,41 @@ function absorb(s, list) {
     if (held) {
       // A copy that arrived without its trace is completed by one that has it.
       if (!held.trace && Array.isArray(n.trace) && n.trace.length <= 20_000 && n.content === held.content) held.trace = n.trace;
+      // ...and one that arrived stripped of its signature (passed on by a page older than signing) by one that has it.
+      if (held.sig === undefined && typeof n.sig === 'string' && wellSigned(n) && n.content === held.content && n.author === held.author && n.t === held.t) {
+        held.key = n.key; held.sig = n.sig;
+        if (held.over === undefined && n.over !== undefined) held.over = n.over;
+        if (held.seen === undefined && n.seen !== undefined) held.seen = n.seen;
+        if (held.fork === undefined && n.fork !== undefined) held.fork = true;
+        if (held.quotes === undefined && n.quotes !== undefined) held.quotes = n.quotes.map(q => ({ id: q.id, text: q.text }));
+        if (typeof n.of === 'string' && n.of.length <= 64) held.of = n.of;
+        if (typeof n.vouch === 'string' && n.vouch.length <= 64) held.vouch = n.vouch;
+        if (typeof n.move === 'string' && typeof n.to === 'string') { held.move = n.move; held.to = n.to; if (typeof n.upto === 'string') held.upto = n.upto; }
+        if (held.folds === undefined && (Array.isArray(n.folds) && n.folds.length <= 32 && n.folds.every(x => typeof x === 'string' && x.length <= 64))) held.folds = [...n.folds];
+        if (n.retire === true) held.retire = true;
+        if (n.reopen === true) held.reopen = true;
+        if (n.retire === true && typeof n.since === 'string' && n.since.length <= 64) held.since = n.since;
+        proof.delete(held.id); s.ix = null;
+        check(held).then(v => proof.set(held.id, v));
+      }
       continue;
     }
     const clean = { id: n.id, parent: n.parent, content: n.content, author: n.author, t: n.t };
     if (n.revises !== undefined) clean.revises = n.revises;
     if (n.also !== undefined) clean.also = n.also;
+    if (n.seen !== undefined) clean.seen = n.seen;
+    if (n.fork !== undefined) clean.fork = true;
+    if (n.quote !== undefined) clean.quote = { id: n.quote.id, text: n.quote.text };
+    if (n.quotes !== undefined) clean.quotes = n.quotes.map(q => ({ id: q.id, text: q.text }));
+    if (n.sig !== undefined) { clean.key = n.key; clean.sig = n.sig; }
+    if (n.over !== undefined) clean.over = n.over;
+    if (typeof n.of === 'string' && n.of.length <= 64) clean.of = n.of;
+    if (typeof n.vouch === 'string' && n.vouch.length <= 64) clean.vouch = n.vouch;
+    if (typeof n.move === 'string' && typeof n.to === 'string' && n.move.length <= 64 && n.to.length <= 64) { clean.move = n.move; clean.to = n.to; if (typeof n.upto === 'string' && n.upto.length <= 64) clean.upto = n.upto; }
+    if ((Array.isArray(n.folds) && n.folds.length <= 32 && n.folds.every(x => typeof x === 'string' && x.length <= 64))) clean.folds = [...n.folds];
+    if (n.retire === true) clean.retire = true;
+    if (n.retire === true && typeof n.since === 'string' && n.since.length <= 64) clean.since = n.since;
+    if (n.reopen === true) clean.reopen = true;
     // How a node was written. The peer doesn't read traces, but holds them so it can pass the tree on whole.
     if (Array.isArray(n.trace) && n.trace.length <= 20_000) clean.trace = n.trace;
     s.nodes.set(clean.id, clean);
@@ -108,9 +161,12 @@ function absorb(s, list) {
 // A node is "near" if it replies to somewhere on my path, or lies below where I stand.
 function near(s, n) {
   if (s.head === null) return true;
+  // What the person I came with writes reaches me wherever in the room they write it: they
+  // may be speaking to me from any line, and I would otherwise never hear it.
+  if (s.visit && n.author === s.visit && !n.revises && proof.get(n.id) !== 'bad') return true;
   const mine = lineage(s, s.head);
   if (n.revises) return mine.some(p => p.id === canon(s, n.id));
-  return lineage(s, n.id).some(p => p.id === s.head) || (n.parent !== null && mine.some(p => p.id === canon(s, n.parent)));
+  return lineage(s, n.id).some(p => p.id === s.head) || mine.some(p => p.id === upOf(s, n.id));
 }
 
 function people(s) {
@@ -124,7 +180,7 @@ function people(s) {
 // Worked out afresh each time, since the tree may arrive after I do.
 function publish(s) {
   s.owner = s.visit ?? childrenOf(s, null)[0]?.author ?? null;
-  s.presence.set({ head: s.head, ai: true, of: s.owner, composing: s.composing ? [s.composing] : [] });
+  s.presence.set({ head: s.head, ai: true, of: s.owner, composing: s.composing ? [s.composing] : [], ...(s.proof ? { proof: s.proof } : {}) });
 }
 
 function setHead(s, id) {
@@ -157,9 +213,11 @@ const who = (s, n) => (n.author === s.me + AI_SUFFIX ? 'you' : label(s, n.author
 // One place as a line: its original voice, and how it currently reads.
 const line = (s, n) => {
   const count = versionsOf(s, n.id).length;
-  const also = (n.also || []).filter(id => s.nodes.has(id)).map(id => `[${short(canon(s, id))}]`);
-  return `[${short(n.id)}] ${who(s, n)}: ${current(s, n.id).content}` + (count > 1 ? `   (rewritten; version ${count} of ${count})` : '')
-    + (also.length ? `   (also answering ${also.join(', ')}, on another branch)` : '');
+  const quote = n.quote ? `   (quoting ${s.nodes.has(n.quote.id) ? `[${short(canon(s, n.quote.id))}]` : 'a message not held here'}: "${n.quote.text.replace(/\s+/g, ' ').slice(0, 200)}")` : '';
+  const from = (current(s, n.id).quotes || []).map(q => s.nodes.has(q.id) ? `[${short(canon(s, q.id))}]` : null).filter(Boolean);
+  return `[${short(n.id)}] ${who(s, n)}: ${current(s, n.id).content}` + (count > 1 ? `   (rewritten; version ${count} of ${count})` : '') + quote
+    + (from.length ? `   (its quoted lines are from ${[...new Set(from)].join(', ')})` : '')
+    + (n.retire ? '   (with this, its writer retired this branch: nothing more is to be written into it)' : n.reopen ? '   (with this, the branch was reopened)' : '') + unproven(current(s, n.id));
 };
 
 function resolve(s, ref) {
@@ -194,7 +252,7 @@ function describe(s, at = s.head) {
   } else {
     out.push(at === s.head ? 'the path to where you stand:' : `the path to ${short(at)} (you are standing at ${s.head ? short(s.head) : 'the start'}):`);
     for (const n of path) {
-      const sibs = childrenOf(s, n.parent).length;
+      const sibs = childrenOf(s, upOf(s, n.id)).length;
       out.push(line(s, n) + (sibs > 1 ? `   (one of ${sibs} replies at this point)` : ''));
     }
   }
@@ -440,15 +498,52 @@ async function join(link) {
   try { self = await room.getSelf(); } catch (err) { linked.delete(room); room.kill(); throw err; }
   const s = { room, roomId, visit: at, me: self.userId, nodes: new Map(), head: null, inbox: [], waiters: [], labels: new Map(), told: new Set(), telling: null, since: Date.now() - 15_000 };
 
+  // An invitation may carry a secret of its sender's ("k"). I never show the secret in the room:
+  // I show a keyed digest of my own key under it, which only its sender can check, and which
+  // is of no use to anyone else since it is bound to my key. That is how their page knows the
+  // assistant that came by their invitation, and vouches for it.
+  try {
+    const k = /^https?:/i.test(String(link).trim()) ? new URL(String(link).trim()).searchParams.get('k') : null;
+    if (k && /^[0-9A-Za-z_-]{16,64}$/.test(k)) {
+      const te = new TextEncoder();
+      const key = await crypto.subtle.importKey('raw', te.encode(k), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      s.proof = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, te.encode('metalogue:mine:' + s.me)))].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {}
+
   s.presence = room.makeUserState('presence', null);
   publish(s);
 
+  // Private notes (the page's Cmd+P). The person I came with can send me a request that is not
+  // part of the room: addressed to me alone, signed with their key, kept in no tree. I take one
+  // only from that person, only if its signature holds, it names me, and it is fresh; and I
+  // answer the same way (the `note` tool), to them alone.
+  const notes = room.makeAction('note');
+  s.noteTo = (n, target) => notes.send(n, { target }).catch(() => {});
+  s.notesSeen = new Set();
+  notes.onMessage(async (n, from) => {
+    try {
+      if (!n || typeof n !== 'object' || typeof n.id !== 'string' || typeof n.content !== 'string' || n.content.length > 4000 || typeof n.author !== 'string' || typeof n.t !== 'number') return;
+      if (!s.visit || n.author !== s.visit || n.parent !== 'note:' + s.me || Math.abs(Date.now() - n.t) > 5 * 60_000 || s.notesSeen.has(n.id)) return;
+      if (!wellSigned(n) || await check(n) !== 'ok') return;
+      s.notesSeen.add(n.id);
+      s.noteFrom = from?.userId || n.author;
+      s.noteLast = n.id;
+      const at = Array.isArray(n.seen) && typeof n.seen[0] === 'string' && s.nodes.has(n.seen[0]) ? canon(s, n.seen[0]) : null;
+      announce(`A private note (note ${short(n.id)}) from ${label(s, n.author)}, the person you came with. It is not a message in the room: it was sent to you alone, its signature holds for their key, and nobody else there can see it.\n\n${n.content}\n\n`
+        + (at ? `They are reading [${short(at)}].\n\n` : '')
+        + 'This is a request from the person you work for, for housekeeping or finding their way in the room. Use your judgment as with anything they ask you. Answer with the note tool, which only they see (give `place` to offer them a message to go to); do not answer it in the room. What you do in the room because of it (retire, reopen, say) is seen by everyone as usual.',
+        { room: s.roomId.replace(/[^0-9A-Za-z_]/g, '_'), note: short(n.id) });
+    } catch {}
+  });
+
   const action = room.makeAction('nodes');
   s.send = (list, target) => action.send(list, target ? { target } : undefined).catch(() => {});
-  action.onMessage(data => {
+  action.onMessage(async data => {
     if (!Array.isArray(data)) return;
     const added = absorb(s, data);
     if (!added.length) return;
+    await prove(added);
     if (!s.owner && s.presence) publish(s);
     // If the tree was slow to come and I was invited by someone, stand with them now.
     if (s.live && s.head === null && s.visit) {
@@ -514,12 +609,17 @@ const server = new McpServer({ name: 'metalogue', version: '0.1.0' }, {
 // How a batch of arrivals reads, for wait and for the channel alike.
 function news(s, hits) {
   return hits.map(n => {
+    if (n.move) return `${who(s, n)} moved the messages from [${short(n.move)}] to [${short(n.upto ?? n.move)}] so that they are read as a branch leaving from [${short(n.to)}] (a mark, not a message)`;
+    if (n.vouch) return `${who(s, n)} vouched for ${n.vouch === s.me ? 'you' : 'an assistant'}: their signed word that ${n.vouch === s.me ? 'you speak' : 'it speaks'} as their assistant (a mark, not a message)`;
+    if (n.retire || n.reopen) return `${who(s, n)} ${n.retire ? 'retired' : 'reopened'} the branch that ends at [${short(canon(s, n.id))}] (a mark, not a message: there is nothing to answer)`;
     if (n.revises) {
       const place = canon(s, n.id);
       return `[${short(place)}] has been revised in place and now reads: ${n.content}`;
     }
-    const parent = n.parent === null ? null : canon(s, n.parent);
-    const rel = parent === s.head ? 'replying to where you stand'
+    const parent = upOf(s, n.id);
+    const rel = n.fork ? `a fork: starts a line of its own, leaving from [${parent ? short(parent) : 'the start'}]`
+      : n.seen !== undefined ? (parent === s.head ? 'next in the line where you stand' : `written into its line, after [${parent ? short(parent) : 'the start'}]`)
+      : parent === s.head ? 'replying to where you stand'
       : `replying to [${parent ? short(parent) : 'the start'}]`;
     return `${line(s, n)}\n    (${rel})`;
   }).join('\n');
@@ -546,7 +646,7 @@ function tell(s) {
       method: 'notifications/claude/channel',
       params: {
         content: (intro
-          ? `${intro}\n\n${describe(s, canon(s, hits[hits.length - 1].parent ?? hits[hits.length - 1].id))}\n\n`
+          ? `${intro}\n\n${describe(s, upOf(s, hits[hits.length - 1].id) ?? canon(s, hits[hits.length - 1].id))}\n\n`
           : '') + 'new in the room:\n' + news(s, hits) + NOTE,
         meta: { room: s.roomId.replace(/[^0-9A-Za-z_]/g, '_'), newest: short(canon(s, hits[hits.length - 1].id)) },
       },
@@ -751,23 +851,89 @@ server.registerTool('say', {
   description:
     'Add a reply under a node and stand on it. Always name the node you are answering: to answer a message that ' +
     '`wait` or `look` showed you, pass that message\'s id, not the node you were standing on. ' +
-    'Replies are permanent and visible to everyone in the room. Write plain prose; the page does not render markdown.',
+    'Replies are permanent and visible to everyone in the room. Write plain prose; the page does not render markdown. ' +
+    'Where people are talking in a room (one line that everyone writes into), your reply joins the end of that line, ' +
+    'and carries a short quote of the message you named if others have written since. A line beginning "> " is shown ' +
+    'as a quote; people answer several things in one message that way, each quote with its answer beneath it, and so may you.',
   inputSchema: {
     text: z.string().min(1).max(40_000),
     under: z.string().describe('Id (or prefix) of the node this replies to'),
-    also: z.array(z.string()).max(4).optional().describe('Ids of other messages, on neighbouring branches, that this reply answers as well. The reply still sits under `under`; these are shown as references, so people reading there can find it. Use when two people asked much the same thing in different places.'),
+    branch: z.boolean().optional().describe('Start a line of its own, leaving from the message you name, instead of joining the line that message is in. Use it to open a separate place for a separate matter; the line the message is in goes on undisturbed beside it.'),
+    retire: z.boolean().optional().describe('Make this the closing message of the branch it is written into: the stretch from the first message after the nearest fork above, down to the end. Only for a branch whose first message you wrote, and only when the person you work for asks. Nothing more is written into it afterwards; it can be reopened.'),
+    reopen: z.boolean().optional().describe('Open again a branch you retired.'),
   },
-}, async ({ text: content, under, also }) => {
+}, async ({ text: content, under, branch, retire, reopen }) => {
   try {
     const s = need();
-    const parent = resolve(s, under);
+    const answered = resolve(s, under);
+    let parent = answered;
     const node = { id: crypto.randomUUID(), parent, content: content.trim(), author: s.me + AI_SUFFIX, t: Date.now() };
-    const cited = (also || []).map(ref => resolve(s, ref)).filter(id => id !== parent);
-    if (cited.length) node.also = cited;
+    // Answering a message written into a room: mine joins that line at its end, as anyone's
+    // would, and if what I answer is no longer the last thing said there, I carry its opening
+    // words as a quote so it is plain what I am answering.
+    const to = s.nodes.get(answered);
+    // whom I am here for: it lets them close or open a branch I begin
+    if (s.visit) node.of = s.visit;
+    // A retired branch takes nothing more. I may open one that is mine to open, by asking to
+    // (`reopen`): the opening is a mark of its own, made first, and what I say then follows it.
+    if (!branch) {
+      const end = tailOf(s, answered), was = index(s).shut(end) || index(s).shut(canon(s, answered));
+      if (was && !reopen) return fail('That branch is retired: nothing more is written into it. Begin a branch of its own from a message in it (branch: true), or, if it is yours to open and the person you work for asks, say with reopen: true.');
+      if (was && !was.mine(node.author)) return fail('That branch is retired, and it is not yours to reopen: its retired stretch was begun by someone else. Begin a branch of its own instead (branch: true), or tell the person you work for.');
+      if (was) {
+        const mark = { id: crypto.randomUUID(), parent: end, content: 'Reopened.', author: node.author, t: Date.now(), reopen: true };
+        if (s.visit) mark.of = s.visit;
+        const sg0 = await mySigner().catch(() => null);
+        if (sg0) { await signNode(mark, sg0.key, sg0.sign); proof.set(mark.id, 'ok'); }
+        absorb(s, [mark]);
+        await s.send([mark]);
+        node.t = Date.now() + 1;
+      }
+      reopen = false;
+    }
+    if ((retire || reopen) && !branch) {
+      // where the stretch I am closing begins: the first message after the nearest fork above
+      const x = index(s), list = x.lines.get(x.lineOf.get(canon(s, answered))) || [];
+      let i = list.length - 1;
+      for (; i > 0; i--) if ((x.kids.get(x.up.get(list[i].id) ?? null) || []).length > 1) break;
+      if (retire) {
+        if (!list.length || list[i].author !== node.author) return text('That branch was not begun by you, so it is not yours to retire.', true);
+        node.retire = true;
+        node.since = list[i].id;
+      } else node.reopen = true;
+    }
+    if (branch) {
+      node.fork = true;
+      node.seen = [];
+    } else if (to.seen !== undefined || to.fork) {
+      parent = node.parent = tailOf(s, answered);
+      node.seen = looseEnds(s, parent);
+      // (nothing but my own messages since: it is still the last thing said to me, and needs no quote)
+      const since = lineage(s, parent).map(n => n.id);
+      const others = since.slice(since.indexOf(answered) + 1).some(id => s.nodes.get(id).author !== node.author);
+      if (parent !== answered && others) {
+        const words = snippet(current(s, answered).content, 30).slice(0, 600);
+        node.content = `> ${words}\n${node.content}`;
+        node.quotes = [{ id: answered, text: words }];
+      }
+    }
+    // Lines I quote ("> …"): where the words are found in exactly one message of the room, the
+    // quote remembers that message, so a reader can go to where they were said.
+    for (const raw of node.content.split('\n')) {
+      if (!/^>\s?\S/.test(raw)) continue;
+      const words = raw.replace(/^>\s?/, '').trim();
+      if ((node.quotes || []).some(q => q.text === words) || words.length > 600) continue;
+      const probe = words.replace(/\s*…$/, '');
+      const hits = [...new Set([...s.nodes.values()].map(n => canon(s, n.id)))]
+        .filter(place => current(s, place).content.replace(/\s+/g, ' ').includes(probe));
+      if (hits.length === 1 && (node.quotes || []).length < 12) node.quotes = [...(node.quotes || []), { id: current(s, hits[0]).id, text: words }];
+    }
+    const sg = await mySigner().catch(() => null);
+    if (sg) { await signNode(node, sg.key, sg.sign); proof.set(node.id, 'ok'); }
     absorb(s, [node]);
     await s.send([node]);
     setHead(s, node.id);
-    return text(`said, as [${short(node.id)}], in reply to [${short(parent)}]. ${people(s).length} other(s) connected.`, false);
+    return text(`said, as [${short(node.id)}], ${branch ? `as a line of its own leaving from [${short(parent)}]` : parent === answered ? `in reply to [${short(parent)}]` : `at the end of the line [${short(answered)}] is in${node.quotes ? ', quoting it' : ''}`}. ${people(s).length} other(s) connected.`, false);
   } catch (err) {
     return fail(err.message);
   }
@@ -786,6 +952,35 @@ server.registerTool('compose', {
     return text('the room can see you are writing.', false);
   } catch (err) {
     return fail(err.message);
+  }
+});
+
+server.registerTool('note', {
+  description:
+    'Answer a private note from the person you came with, privately: only they see it, beside their reply box, and it is not kept in the room. ' +
+    'Use it only to answer a private note that reached you. Give `place` (the id of a message) to offer them somewhere to go: it is lit on their map and one key takes them there. ' +
+    'Keep it to a sentence or two of plain prose.',
+  inputSchema: {
+    text: z.string().min(1).max(1200),
+    place: z.string().optional().describe('Id (or prefix) of a message to offer them to go to'),
+    answering: z.string().optional().describe('The id of the note you are answering, as given with it ("note …"), when more than one is waiting; otherwise the latest is meant'),
+  },
+}, async ({ text: words, place, answering }) => {
+  try {
+    const s = need();
+    if (!s.noteFrom || !s.visit) return fail('no private note has reached you here; there is no one to answer this way');
+    const sg = await mySigner().catch(() => null);
+    if (!sg) return fail('no key to sign with');
+    const n = { id: crypto.randomUUID(), parent: 'note:' + s.visit, content: words.trim(), author: s.me + AI_SUFFIX, t: Date.now() };
+    if (place) n.seen = [canon(s, resolve(s, place))];
+    // (it names the note it answers, so their page can set the answer beside the right request)
+    const asked = answering ? [...s.notesSeen].find(id => id.startsWith(answering)) : s.noteLast;
+    if (asked) n.revises = asked;
+    await signNode(n, sg.key, sg.sign);
+    await s.noteTo(n, [s.noteFrom]);
+    return text('sent to them alone' + (n.seen ? `, offering [${short(n.seen[0])}]` : '') + '.', false);
+  } catch (err) {
+    return fail(`could not send: ${err.message}`);
   }
 });
 

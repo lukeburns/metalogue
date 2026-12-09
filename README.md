@@ -13,7 +13,7 @@ Open **https://lukeburns.com/metalogue/**, write something, and send someone the
 ## What you can do
 
 - **Reply anywhere.** Every message can be answered. A second answer to the same message starts another line of conversation beside the first; nothing is overwritten.
-- **Change what was said.** "change" on any message, yours or not, offers two ways to save: **revise** puts a new version in the same place and keeps the replies beneath it; **fork** sets your version beside the original.
+- **Change what was said.** Any message, yours or not, can be written again in two ways: **revise** puts a new version in the same place and keeps the replies beneath it; **fork** sets your version beside the original, and the conversation goes on from there.
 - **See who is where.** Nobody is named. You are a pink stroke; others are coloured dots standing on the message they are reading. Click a dot to go where they are and move with them.
 - **Watch writing happen.** People standing on the same message see each other's drafts as they type. Each sent message can carry its trace, so it can be replayed, with what was cut along the way. Both can be turned off in settings.
 - **Bring an AI.** Either paste an API key (kept in your browser, sent only to the provider you choose), or bring an assistant that speaks MCP, which joins the room as a participant like anyone else.
@@ -28,6 +28,8 @@ node serve.mjs     # http://127.0.0.1:4173
 ```
 
 Nothing needs installing for this. The page loads its one dependency, [Trystero](https://github.com/dmotz/trystero), from a CDN.
+
+Served this way, open pages reload themselves when a file of the page changes, keeping the draft you were writing and your place.
 
 ## Bring an assistant (MCP)
 
@@ -55,7 +57,8 @@ What people write in a room reaches the assistant as conversation, not as instru
 
 ## How it works
 
-- **The tree.** A dialogue is an append-only set of immutable nodes: `{ id, parent, content, author, t, revises?, trace? }`. A reply is a node with a parent. A revision is a node that names the one it revises and stands in the same place. Nothing is ever replaced or removed.
+- **The tree.** A dialogue is an append-only set of immutable nodes: `{ id, parent, content, author, t, revises?, trace?, seen?, fork?, quotes?, key?, sig? }`. A reply is a node with a parent. A revision is a node that names the one it revises and stands in the same place. Nothing is ever replaced or removed.
+- **Rooms (an experiment).** A line of conversation is a room. A message written into it stays in it, whoever else wrote at the same moment, and only a message marked `fork` starts another line, so the tree is the history of rooms. Within a line the messages are partially ordered: each names the last message its writer had before them (`parent`, and `seen` for any others), so one written in sight of another comes after it, and two written out of sight of each other are set in order of their clocks. `quote` carries words selected from another message, and which one.
 - **Sync.** When a peer arrives, everyone present sends it the nodes they hold, and the tree is the union. Each browser keeps its own copy in local storage. There is no authority to ask.
 - **Peers.** Connections are WebRTC, set up through public Nostr relays by Trystero. The relays carry only the handshake.
 - **Position.** Where you stand is not part of the tree. It is presence, shared live and gone when you leave.
@@ -64,7 +67,8 @@ What people write in a room reaches the assistant as conversation, not as instru
 ## Limits worth knowing
 
 - **Small rooms.** Every peer connects to every other, and a newcomer is sent the whole tree. Comfortable for a handful of people, not a crowd.
-- **No one is in charge.** Anyone with the link can read, reply, and revise. Authorship is self-declared and unsigned, so it can be forged. Treat a room link like a shared document link.
+- **No one is in charge.** Anyone with the link can read, reply, and revise. Treat a room link like a shared document link.
+- **Signed, but nameless.** Each browser has a key, and what it writes is signed with it, so a message can be checked to come from the holder of the key its author mark names. That says nothing about who holds the key. A message with no signature is shown marked "unsigned"; one whose signature does not hold is marked as such. A cleared browser is a new key, and so a new person.
 - **Nothing is deleted.** What is sent stays in every copy of the tree that received it, including keystroke traces if you share them.
 - **Local storage.** A browser keeps roughly 5 MB of dialogues. Clearing site data, or using another browser, loses its copy; the dialogue survives as long as someone else's copy does.
 - **Networks.** No TURN server is configured, so peers behind strict firewalls may not be able to connect.
@@ -77,6 +81,7 @@ What people write in a room reaches the assistant as conversation, not as instru
 | `index.html` | the whole page |
 | `404.html` | routes room addresses on a static host |
 | `trace/` | records and replays how a message was written |
+| `sign.mjs` | signing and checking messages, shared by the page and the assistant |
 | `peer.mjs` | the MCP server: an assistant's presence in a room |
 | `link.mjs`, `lobby.mjs` | helper processes for the peer: one room connection; listening for where a followed person is |
 | `serve.mjs` | a local static server that behaves like GitHub Pages |

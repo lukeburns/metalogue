@@ -16,6 +16,9 @@ const identity = key ? await importUserIdentity(key) : 'none';
 const room = joinRoom({ appId, rtcPolyfill: RTCPeerConnection, identity }, `follow:${secret}`);
 await room.getSelf();
 const open = room.makeUserState('open', null);
+// I say that I am here, under my own key: the person's page then knows which key holds their
+// follow link, and can vouch for it.
+open.set({ follower: true, t: Date.now() });
 let last = '';
 const heed = () => {
   // Each of their open pages says which dialogue it shows; the most recently opened wins.

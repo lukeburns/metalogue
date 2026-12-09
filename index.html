@@ -93,14 +93,139 @@
     .map svg { display: block; overflow: visible; }
     .map .edge { fill: none; stroke: var(--muted); stroke-width: 1; opacity: 0.4; }
     .map .edge.on { stroke: var(--ink); stroke-width: 1.3; opacity: 0.75; }
-    .map .edge.cite { stroke-dasharray: 1.5 2.5; stroke: var(--now); opacity: 0.8; }
     .map .pt { fill: var(--muted); opacity: 0.6; }
     .map .pt.on { fill: var(--ink); opacity: 0.9; }
     .map .pt.new { fill: var(--ink); opacity: 1; stroke: var(--now); stroke-width: 1.3; }
     .map .pt.here { fill: var(--now); opacity: 1; }
+    .map .edge.ghost { stroke: var(--now); stroke-width: 1.2; stroke-dasharray: 1.5 2.5; opacity: 0.9; }
+    .map .pt.ghost { fill: var(--bg); stroke: var(--now); stroke-width: 1.3; stroke-dasharray: 1.5 2; opacity: 1; }
+    .map .ver { fill: var(--muted); opacity: 0.45; }
+    .map .ver.now { fill: var(--ink); opacity: 0.95; }
+    .map g.folded .pt { opacity: 0.22; }
+    .map .pt.bar.other { opacity: 0.3; }
+    .map .pt.bar.other.on { opacity: 0.45; }
+    .map .pt.bar.pick { cursor: pointer; }
+    .map .pt.bar.pick:hover { opacity: 1; }
+
+    .hands { display: inline-flex; gap: 0.2rem; margin-left: 0.45rem; vertical-align: middle; }
+    .hands .dot { width: 6px; height: 6px; }
+    .unsigned { font-family: var(--font-sans); font-size: 0.66rem; color: var(--muted); opacity: 0.8; }
+    .unsigned.bad { color: var(--now); opacity: 1; }
+    /* a retired message is a hollow ring, wherever I stand; an open one is solid */
+    .map g.gone .pt { fill: var(--bg); stroke: var(--muted); stroke-width: 1; opacity: 0.55; }
+    .map g.gone .pt.on { fill: var(--bg); stroke: var(--ink); opacity: 0.9; }
+    .map g.gone .pt.here { fill: var(--bg); stroke: var(--now); stroke-width: 1.6; opacity: 1; }
+    .map .edge.gone { opacity: 0.22; stroke-dasharray: 1 2; }
+    .map .edge.gone.on { opacity: 0.7; }
+    .closing { display: block; font-family: var(--font-sans); font-size: 0.68rem; color: var(--muted); margin-bottom: 0.15rem; }
+    .retired-bar { display: flex; gap: 0.8rem; align-items: baseline; font-family: var(--font-sans); font-size: 0.78rem; color: var(--muted); padding: 0.4rem 0; }
+    .retired-bar[hidden] { display: none; }
+    /* the first words of the branch I am reading, pinned at the top once its first message has scrolled away */
+    .branch-head { position: sticky; top: 2.5rem; height: 0; z-index: 3; }
+    #branchHead { position: absolute; top: 0; left: -4.5rem; right: -4.5rem; display: flex; align-items: baseline; gap: 0.6rem; text-align: left; padding: 0.5rem 4.5rem 0.55rem calc(4.5rem - 3px);
+      background: var(--field); border: 1px solid var(--hairline); border-left: 3px solid var(--a, var(--muted)); border-radius: 0 0 8px 8px; box-shadow: 0 6px 18px -10px rgba(0,0,0,0.35);
+      font-family: var(--font-serif); font-size: 1.05rem; color: var(--ink); cursor: pointer; }
+    #branchHead span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #branchHead:hover { background: color-mix(in srgb, var(--now) 7%, var(--field)); }
+    #branchHead[hidden] { display: none; }
+    /* find: type to narrow, arrows to choose, Enter to go */
+    .finder { position: fixed; top: 3.2rem; left: 50%; transform: translateX(-50%); z-index: 9; width: min(560px, calc(100vw - 2rem)); background: var(--bg); border: 1px solid var(--hairline);
+      border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.14); overflow: hidden; font-family: var(--font-sans); }
+    .finder[hidden] { display: none; }
+    .float-grip { height: 12px; cursor: grab; background: var(--field); border-bottom: 1px solid var(--hairline); }
+    .float-grip::after { content: ''; display: block; width: 28px; height: 3px; border-radius: 2px; background: var(--hairline); margin: 0 auto; position: relative; top: 4px; }
+    .float-grip:active { cursor: grabbing; }
+    .ask-log { border-top: 1px solid var(--hairline); padding: 0.55rem 1rem 0.65rem; font-size: 0.8rem; color: var(--soft); max-height: 40vh; overflow: auto; }
+    .ask-log:empty { display: none; }
+    .ask-log p { margin: 0.2rem 0; }
+    .tasks { position: fixed; right: 1.1rem; bottom: 1.1rem; z-index: 8; display: flex; flex-direction: column; gap: 0.4rem; width: min(300px, calc(100vw - 2rem)); font-family: var(--font-sans); }
+    .tasks[hidden] { display: none; }
+    .task { display: flex; align-items: flex-start; gap: 0.4rem; background: var(--bg); border: 1px solid var(--hairline); border-left: 2px solid var(--now); border-radius: 8px; box-shadow: 0 6px 20px -10px rgba(0,0,0,0.3); padding: 0.45rem 0.4rem 0.5rem 0.7rem; }
+    .task { cursor: pointer; }
+    .task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+    .task-row { display: flex; align-items: baseline; gap: 0.45rem; min-width: 0; font-size: 0.7rem; color: var(--muted); }
+    .task-row .me-mark { flex: none; height: 9px; align-self: center; }
+    .task-row .dot { flex: none; align-self: center; }
+    .task-ask { font-size: 0.74rem; color: var(--muted); min-width: 0; }
+    .task-answer { font-family: var(--font-serif); font-size: 0.9rem; color: var(--ink); min-width: 0; }
+    .task:not(.open) .task-ask, .task:not(.open) .task-answer { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .task.open .task-ask, .task.open .task-answer, .ask-past .task-ask, .ask-past .task-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .task.open { max-height: 60vh; overflow: auto; }
+    .task-go { align-self: flex-start; background: none; border: none; padding: 0; font: inherit; font-size: 0.7rem; color: var(--now); cursor: pointer; }
+    .task-go:hover { text-decoration: underline; }
+    .ask-past { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.4rem 0; border-top: 1px solid var(--hairline); }
+    .ask-past:first-child { border-top: none; }
+    .ask-past.goes { cursor: pointer; }
+    .ask-past.goes:hover .task-answer { color: var(--now); }
+    .task-x { flex: none; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.95rem; line-height: 1; padding: 0 0.25rem; }
+    .task-x:hover { color: var(--ink); }
+    .task.working .task-row.mine .task-ask::after { content: '···'; letter-spacing: 0.2em; animation: working 1.1s steps(4, end) infinite; display: inline-block; overflow: hidden; vertical-align: bottom; width: 0; white-space: nowrap; margin-left: 0.3em; }
+    @keyframes working { to { width: 1.9em; } }
+    .finder input { width: 100%; border: none; outline: none; background: transparent; padding: 0.8rem 1rem; font-family: var(--font-serif); font-size: 1.05rem; color: var(--ink); }
+    .find-list { max-height: min(52vh, 420px); overflow: auto; border-top: 1px solid var(--hairline); }
+    .find-list:empty { display: none; }
+    .find-row { display: block; width: 100%; text-align: left; background: none; border: none; border-left: 2px solid var(--a, transparent); padding: 0.45rem 1rem 0.5rem; cursor: pointer; color: var(--soft); }
+    .find-row.sel { background: color-mix(in srgb, var(--now) 8%, transparent); color: var(--ink); }
+    .find-row .where { display: block; font-size: 0.68rem; color: var(--muted); margin-bottom: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .find-row .what { display: block; font-family: var(--font-serif); font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .find-row mark { background: color-mix(in srgb, var(--now) 22%, transparent); color: inherit; }
+    .map svg.searching g[data-at]:not(.found) .pt { opacity: 0.12; }
+    .map svg.searching .edge:not(.ghost) { opacity: 0.12; }
+    .map svg.searching g.found .pt { opacity: 1; }
+    .map svg.offering g.found-here .halo, .map svg.searching g.found-here .halo { fill: none; stroke: var(--now); stroke-width: 1.4; opacity: 1; }
+    article.node.picked { background: color-mix(in srgb, var(--now) 7%, transparent); box-shadow: -0.9rem 0 0 color-mix(in srgb, var(--now) 7%, transparent), 0.9rem 0 0 color-mix(in srgb, var(--now) 7%, transparent); }
+    article.node.carried { opacity: 0.45; }
+    .excised { display: block; width: 100%; height: 1.1rem; margin-top: 0.5rem; padding: 0; background: none; border: none; border-top: 1px dotted var(--muted); cursor: pointer; opacity: 0.7; }
+    .excised:hover { border-top-color: var(--now); opacity: 1; }
+    .map g.picked .pt { fill: var(--now); opacity: 0.85; }
+    /* authors in colour: the point is its writer's; on my path it is full and larger, off it paler; where I am keeps the pink, as a ring */
+    .map .by-author .pt { fill: var(--a); opacity: 0.5; }
+    .map .by-author .pt.on { fill: var(--a); opacity: 1; }
+    .map .by-author .pt.new { fill: var(--a); opacity: 1; stroke: var(--ink); stroke-width: 1; }
+    .map .by-author .pt.here { fill: var(--a); opacity: 1; stroke: var(--now); stroke-width: 1.8; }
+    .map .by-author g.gone .pt { fill: var(--bg); stroke: var(--a); opacity: 0.6; }
+    .map .by-author g.gone .pt.on { fill: var(--bg); stroke: var(--a); opacity: 1; }
+    .map .by-author g.gone .pt.here { fill: var(--bg); stroke: var(--now); }
+    /* whose it is: a person's message has a full rule in their colour; an assistant's a thin one, with its small dot at the head (as on the map: a wide bar, a thin bar) */
+    .by-rule { position: absolute; left: -0.95rem; top: 0.35rem; bottom: 0.35rem; width: 3px; border-radius: 1.5px; background: var(--a); opacity: 0.8; }
+    .by-rule::after { content: ''; position: absolute; top: 0; bottom: 0; left: -7px; right: -5px; } /* (room for the pointer) */
+    .by-key { display: none; position: absolute; right: 9px; top: 0; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.6rem; letter-spacing: 0.04em; color: var(--muted); background: var(--bg); padding: 2px 1px; z-index: 2; }
+    .by-rule:hover { opacity: 1; }
+    .by-rule:hover .by-key { display: block; }
+    .by-rule.ai { width: 1px; left: calc(-0.95rem + 1px); }
+    .by-rule.ai::before { content: ''; position: absolute; left: -7px; top: 0.3rem; width: 5px; height: 5px; border-radius: 50%; background: var(--a); }
+    body.retired-here #replyInput, body.retired-here .composer-footer { display: none; }
     .map .who { fill: none; stroke: var(--c); stroke-width: 1.4; }
+    .map .who.ai { fill: var(--c); stroke: none; }
     .map .hit { fill: transparent; cursor: pointer; }
-    .map g:hover .pt { fill: var(--ink); opacity: 1; }
+    /* the one message under the pointer: full strength, with a halo (not every message in the map's group, as it was) */
+    .map svg:not(.by-author) g[data-at]:hover .pt:not(.other) { fill: var(--ink); opacity: 1; }
+    .map .by-author g[data-at]:hover .pt:not(.other) { opacity: 1; }
+    .map g[data-at]:hover .halo { opacity: 0.32; }
+    .map .halo { fill: var(--now); opacity: 0; pointer-events: none; }
+    .map g.lit .halo { opacity: 0.32; }
+    article.node.lit { box-shadow: -2px 0 0 var(--now); }
+    .nav-side { position: absolute; top: 0; width: min(250px, 22vw); max-height: 9.5rem; overflow: hidden; text-align: left; background: none; border: none; padding: 0; cursor: pointer;
+      font-family: var(--font-serif); font-size: 1rem; line-height: 1.55; color: var(--ink); opacity: 0.3; transition: opacity 0.15s; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .nav-side { opacity: 0.2; }
+    /* never taller than the message it stands beside (and the gap below it), so two of them one above the other cannot run together */
+    .node > .nav-side { max-height: calc(100% + 1.1rem); }
+    .composer > .nav-side { max-height: calc(100% - 1.2rem); }
+    body.slotting .composer { margin-top: 0; }
+    body.slotting main { padding-bottom: 45vh; }
+    .composer > .nav-side { top: 0.9rem; }
+    .composer > .nav-side.left { right: calc(100% + 1.1rem); }
+    .composer > .nav-side.right { left: calc(100% + 1.1rem); }
+    .nav-side.aim { opacity: 0.38; }
+    .nav-side.ver { opacity: 0.3; }
+    .nav-side.ver.aim { opacity: 0.55; }
+    .nav-side.ver .nav-more { margin: 0 0 0.2rem; }
+    .nav-side:hover { opacity: 0.75; }
+    .nav-side.left { right: calc(100% + 2.6rem); -webkit-mask-image: linear-gradient(to left, #000 55%, transparent); mask-image: linear-gradient(to left, #000 55%, transparent); }
+    .nav-side.right { left: calc(100% + 2.6rem); -webkit-mask-image: linear-gradient(to right, #000 55%, transparent); mask-image: linear-gradient(to right, #000 55%, transparent); }
+    .nav-side .nav-text { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+    .nav-side .nav-more { display: block; font-family: var(--font-sans); font-size: 0.68rem; color: var(--muted); margin-top: 0.3rem; }
+    .nav-side .beside-who { display: block; margin-bottom: 0.2rem; }
     body.fresh .map { display: none; }
     @media (max-width: 860px) { .map { display: none; } }
 
@@ -153,9 +278,9 @@
       background: var(--c);
     }
     .dot.away { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
-    /* an assistant: its person's colour, cut as a diamond */
-    .dot.ai { width: 7px; height: 7px; border-radius: 1px; transform: rotate(45deg); }
-    /* a person with their assistant beside them: one dot, a diamond cut out of it */
+    /* an assistant: its person's colour, as a smaller dot */
+    .dot.ai { width: 5px; height: 5px; margin: 1.5px; }
+    /* a person with their assistant beside them: one dot, a small one cut out of it */
     .dot.with-ai { position: relative; width: 10px; height: 10px; margin: -1px; }
     .dot.with-ai::after {
       content: "";
@@ -163,7 +288,8 @@
       left: 50%; top: 50%;
       width: 4px; height: 4px;
       background: var(--bg);
-      transform: translate(-50%, -50%) rotate(45deg);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
     }
     .dot.with-ai.away::after { background: var(--c); }
     .dot-btn {
@@ -186,10 +312,10 @@
       background: var(--now);
     }
     .room-people .me-mark { margin: 0; }
-    /* me with my assistant: the stroke and the diamond as one shape */
-    .me-mark.with-ai { position: relative; height: 15px; margin: -2px 2px; }
-    .me-mark.with-ai::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 7px;
-      border-radius: 1px; background: var(--now); transform: translate(-50%, -50%) rotate(45deg); }
+    /* me with my assistant: the stroke, and a small dot beside it */
+    .me-mark.with-ai { position: relative; margin-left: 7px; }
+    .me-mark.with-ai::after { content: ""; position: absolute; right: calc(100% + 2px); top: 0; width: 4px; height: 4px;
+      border-radius: 50%; background: var(--now); }
     .marks {
       position: absolute;
       align-items: center;
@@ -206,7 +332,7 @@
 
     /* ==================== THE SPINE ==================== */
     .spine { display: flex; flex-direction: column; gap: 1.75rem; }
-    .node { position: relative; }
+    .node { position: relative; scroll-margin-top: 5.5rem; }
 
     .node-text {
       font-size: 1.125rem;
@@ -274,34 +400,29 @@
     .beside-stub:hover { color: var(--ink); background: var(--hover, transparent); }
     .beside-stub.fresh { color: var(--soft); }
     .beside-stub.fresh::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--now); }
-    /* side by side */
-    body.split-view main { max-width: min(1240px, calc(100vw - 3rem)); }
-    body.split-view .spine > .node, body.split-view .horizon, body.split-view .horizon-rule, body.split-view .composer { width: min(600px, 100%); align-self: center; }
-    body.split-view .composer { margin-left: 0; margin-right: 0; }
-    .split { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 2.6rem; align-items: start; }
-    .split-col { display: flex; flex-direction: column; gap: 1.75rem; min-width: 0; padding-left: 1rem; }
-    .split-col + .split-col { border-left: 1px solid var(--hairline); padding-left: 2.6rem; margin-left: -1.3rem; }
-    .node.other { cursor: pointer; opacity: 0.72; }
-    .node.other:hover { opacity: 1; }
-    .node.other .node-text { font-size: 1.02rem; line-height: 1.65; }
-    .split-btn { align-self: flex-start; font-size: 0.68rem; margin-top: 0.2rem; }
     .beside-row { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
-    .beside-note { flex: none; font-family: var(--font-sans); font-size: 0.68rem; color: var(--muted); }
-    .also-btn { flex: none; font-size: 0.68rem; opacity: 0; }
-    .beside-row:hover .also-btn, .also-btn.on, .also-btn:focus-visible { opacity: 1; }
-    .also-btn.on { color: var(--now); }
-    .cite-line, .also-chip { display: flex; align-items: baseline; gap: 0.5rem; max-width: 100%; min-width: 0; text-align: left; background: none; border: none; padding: 0.15rem 0; margin-top: 0.3rem; cursor: pointer; color: var(--muted); }
-    .cite-line:hover .cite-text, .also-chip:hover .cite-text { color: var(--ink); }
+    .quote-line { display: block; max-width: 100%; text-align: left; background: none; border: none; border-left: 2px solid var(--muted); padding: 0.05rem 0 0.05rem 0.7rem; margin: 0 0 0.45rem; cursor: pointer;
+      color: var(--soft, var(--muted)); font-family: var(--font-serif); font-size: 0.9rem; line-height: 1.5; font-style: italic;
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .quote-line:hover { color: var(--ink); border-left-color: var(--now); }
+    .quote-line.loose { cursor: default; }
+    .quote-line.far { border-left-style: dashed; }
+    .way-back { position: fixed; left: 50%; bottom: 5.6rem; transform: translateX(-50%); z-index: 6; font-family: var(--font-sans); font-size: 0.72rem; padding: 0.32rem 0.75rem;
+      border-radius: 999px; border: 1px solid var(--hairline); background: var(--bg); color: var(--soft); cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
+    .way-back:hover { color: var(--ink); }
+    .way-back[hidden] { display: none; }
+    .node-text .quote-line { white-space: normal; }
+    .node-text .quote-line:not(:first-child) { margin-top: 0.7rem; }
+    .quote-btn { position: fixed; z-index: 30; font-family: var(--font-sans); font-size: 0.72rem; padding: 0.28rem 0.6rem; border-radius: 6px; border: none; cursor: pointer;
+      background: var(--ink); color: var(--bg, #fff); box-shadow: 0 2px 10px rgba(0,0,0,0.18); }
+    .quote-btn[hidden] { display: none; }
     .cite-what { flex: none; font-family: var(--font-sans); font-size: 0.68rem; letter-spacing: 0.01em; }
     .cite-text { font-family: var(--font-serif); font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-    .also-row { margin-bottom: 0.5rem; }
-    .also-x { flex: none; font-family: var(--font-sans); font-size: 0.8rem; }
-    @media (hover: none) { .also-btn { opacity: 1; } }
     .beside-who { display: inline-flex; gap: 0.25rem; flex: none; }
     .beside-who .dot { position: static; }
     .beside-more { font-family: var(--font-sans); font-size: 0.7rem; color: var(--muted); padding: 0.2rem 0; }
 
-    .ai-sign { flex: none; width: 6px; height: 6px; margin-right: auto; margin-left: 2px; transform: rotate(45deg); box-shadow: inset 0 0 0 1.2px var(--muted); border-radius: 1px; }
+    .ai-sign { flex: none; width: 5px; height: 5px; margin-right: auto; margin-left: 2px; box-shadow: inset 0 0 0 1.2px var(--muted); border-radius: 50%; }
 
     .sibling-switcher {
       display: inline-flex;
@@ -501,6 +622,12 @@
       min-height: 2.4rem;
     }
     .composer textarea::placeholder { color: var(--muted); opacity: 0.7; }
+    .composer textarea.has-quotes { color: transparent; caret-color: var(--ink); position: relative; }
+    .reply-mirror { position: absolute; overflow: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word;
+      font-family: var(--font-serif); font-size: 1.08rem; line-height: 1.7; color: var(--ink); }
+    .reply-mirror[hidden] { display: none; }
+    .reply-mirror .mq { color: var(--soft); background: linear-gradient(to right, var(--hairline) 0 2px, transparent 2px); }
+    .reply-mirror .mq-mark { color: transparent; }
 
     .composer-footer {
       display: flex;
@@ -602,6 +729,7 @@
   <nav id="map" class="map" aria-label="Map of this dialogue" hidden></nav>
 
   <main>
+    <div class="branch-head"><button type="button" id="branchHead" hidden></button></div>
     <section id="spine" class="spine" aria-label="Dialogue spine"></section>
 
     <hr class="horizon-rule" />
@@ -609,15 +737,29 @@
     <section id="horizon" class="horizon" aria-label="Candidate replies"></section>
 
     <section class="composer" aria-label="Reply">
-      <div id="alsoRow" class="also-row" hidden></div>
+      <div id="retiredBar" class="retired-bar" hidden></div>
+      <div id="carryBar" class="retired-bar" hidden></div>
       <textarea id="replyInput" rows="1" placeholder="Reply..."></textarea>
       <div class="composer-footer">
         <span id="notice" class="notice"></span>
+        <button type="button" id="retireBtn" class="link-btn" hidden title="close this branch: nothing more is written into it, and it is set aside at the right of the map. It can be reopened. Leaves no message. · ⌘⌫ when the reply box is empty">retire this branch</button>
         <button type="button" id="summonBtn" class="link-btn" hidden>summon ai here</button>
         <button type="button" id="appendBtn" class="link-btn">Append</button>
       </div>
     </section>
   </main>
+
+  <div id="tasks" class="tasks" hidden></div>
+
+  <div id="asker" class="finder" hidden>
+    <input id="askInput" type="text" placeholder="Dispatch to your assistant: find a branch, tidy something…" autocomplete="off" spellcheck="false" />
+    <div id="askLog" class="ask-log"></div>
+  </div>
+
+  <div id="finder" class="finder" hidden>
+    <input id="findInput" type="text" placeholder="Find a branch or a message…" autocomplete="off" spellcheck="false" />
+    <div id="findList" class="find-list"></div>
+  </div>
 
   <dialog id="settings">
     <form method="dialog">
@@ -640,6 +782,7 @@
       <label class="check"><input type="checkbox" id="s_follow" /> Bring it along to every dialogue I open</label>
       <p class="hint" id="s_followHint" hidden>Give your assistant the line below once. After that it comes into whichever dialogue you have open, and finds you again when it restarts. It learns the address of every dialogue you open in this browser while this is on.</p>
       <p class="hint" id="s_mcpHere" hidden>Your assistant is here in this dialogue.</p>
+      <div id="s_vouch"></div>
       <div id="s_mcpHow">
         <p class="hint">An assistant that speaks MCP, such as Claude Code, can join this room as a participant. It runs on the assistant's own account, so no API key is needed here.</p>
         <ol>
@@ -681,10 +824,19 @@
 
       <h2>Experiments</h2>
       <p class="hint">Things being tried. Each can be switched off.</p>
+      <label class="check"><input type="checkbox" id="x_room" /> Talk in rooms: a message joins the line I am in, whoever else has written; only "fork" starts another line</label>
+      <label class="check"><input type="checkbox" id="x_nav" /> Move through the tree with the arrow keys; the lines beside mine are shown faded, left and right of where they leave (in place of the switcher, the stubs and the columns)</label>
+      <label class="check"><input type="checkbox" id="x_author" /> Show whose each message is, in a colour worked out from their key: a rule down its left edge, and its point on the map</label>
+      <label class="check"><input type="checkbox" id="x_select" /> Select a run of messages (Shift with up and down, or Shift with a click), and move it: carry it to another message and place it there as a branch</label>
+      <label class="check"><input type="checkbox" id="x_home" /> On retiring a branch, go to the leftmost branch still open</label>
+      <label class="check"><input type="checkbox" id="x_ask" /> Ask my assistant with Cmd+P: a request sent to it alone, signed, and kept out of the dialogue; it answers the same way, and may offer a place to go</label>
+      <label class="check"><input type="checkbox" id="x_find" /> Find with Cmd+L (or Cmd+K): type to narrow to the branches and messages holding those words, lit on the map; Enter goes there</label>
+      <label class="check"><input type="checkbox" id="x_head" /> Pin the opening words of the branch I am reading at the top, once its first message has scrolled away</label>
+      <label class="check"><input type="checkbox" id="x_bars" /> On the map a message is a short upright bar, and a rewritten one is a bar for each version, side by side, its column widened to hold them</label>
+      <label class="check"><input type="checkbox" id="x_altmap" /> With Alt, the left and right arrows cross to the line in the next column of the map, whether or not it is beside the message I am on (and never open an empty place)</label>
+      <label class="check"><input type="checkbox" id="x_quote" /> Quote by selecting: select words in a message, and my next message carries them</label>
       <label class="check"><input type="checkbox" id="x_map" /> A map of the tree, at the right edge</label>
       <label class="check"><input type="checkbox" id="x_beside" /> Show the other replies beside each message I pass</label>
-      <label class="check"><input type="checkbox" id="x_split" /> Read a fork side by side ("side by side", under the other replies)</label>
-      <label class="check"><input type="checkbox" id="x_also" /> Let a reply answer a neighbouring reply as well ("+ also")</label>
 
       <div class="dialog-footer"><button class="link-btn">done</button></div>
     </form>
@@ -697,6 +849,8 @@
     import { buildStill } from './trace/still.js';
     import { finalText } from './trace/record.js';
     import { createScrubber } from './trace/scrubber.js';
+    import { signNode, check, keyOf, wellSigned } from './sign.mjs';
+    import { read } from './reading.mjs';
 
     // ───────────────────────── the tree ─────────────────────────
     // Append-only set of immutable nodes: { id, parent, content, author, t, revises?, trace? }
@@ -730,6 +884,7 @@
     // either, so 404.html sends the visit here as ?room=…&at=… and the address is put back.
     // Old #room links still work.
     // ROOM, VISIT and HOME change when another dialogue is opened without leaving the page.
+    let READING = ''; // which versions of revised messages the address asks to be read (see readingOf)
     let { ROOM, BASE, QUERY, VISIT, HOME } = (() => {
       const url = new URL(location.href);
       const last = url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
@@ -741,9 +896,11 @@
       if (!named) return { ROOM: Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 6), BASE: base, QUERY: url.search, VISIT: null, HOME: true };
       const room = named;
       const at = (url.searchParams.get('at') || '').trim() || null;
+      READING = url.searchParams.get('v') || '';
       url.searchParams.delete('room');
       url.searchParams.delete('at');
-      history.replaceState(null, '', base + encodeURIComponent(room) + (at ? '/' + encodeURIComponent(at) : '') + url.search);
+      url.searchParams.delete('v');
+      history.replaceState(null, '', base + encodeURIComponent(room) + (at ? '/' + encodeURIComponent(at) : '') + (READING ? (url.search ? url.search + '&' : '?') + 'v=' + READING : url.search));
       return { ROOM: room, BASE: base, QUERY: url.search, VISIT: at, HOME: false };
     })();
     // The path for a person's position. The one who began the room needs no id: the room's own
@@ -766,7 +923,7 @@
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', xMap: true, xBeside: true, xAlso: true, xSplit: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true },
       store.get('dialogue:settings', {})
     );
     if (settings.system === OLD_DEFAULT_SYSTEM) settings.system = DEFAULT_SYSTEM; // untouched defaults follow the default
@@ -775,15 +932,61 @@
     const chosen = new Map(); // place -> the version I prefer to see there
     let ix = null; // derived view of the tree, rebuilt after it grows
     let head = null;
+    let shiftHeld = false, shiftTimer = null;
+    let anchor = null; // the other end of a run of messages I have selected (the near end is where I read)
+    let carrying = null; // { first, last }: a run I have picked up to move
+    // A line about to be started: the place beside `from`, opened by stepping past the last
+    // message on that side. While it is open the page ends at the message above, and what I
+    // write there begins a line of its own.
+    let slot = null; // { from, side }
     // Take up what this browser holds of the current room.
+    // Signatures (see sign.mjs). `proof` is what checking each message found: 'ok', 'bad' or
+    // 'none' (unsigned). Checking takes a moment, so it is done after a message is taken in,
+    // and the page is drawn again when the answers are known.
+    const proof = new Map();
+    let proving = false;
+    async function prove() {
+      if (proving) { prove.again = true; return; }
+      proving = true;
+      let found = false;
+      for (const n of [...nodes.values()]) {
+        if (proof.has(n.id)) continue;
+        proof.set(n.id, await check(n));
+        found = true;
+      }
+      proving = false;
+      if (prove.again) { prove.again = false; return prove(); }
+      if (found) ix = null; // (what a vouching mark is worth depends on its signature)
+      if (found && typeof render === 'function') { try { render(); } catch {} }
+    }
+    // My own key: the one the connection keeps for this browser, read from where it keeps it.
+    // With it, what I write is signed. Without it (a private window, an "anon" visit), it is not.
+    let signer = null; // { key, sign }
+    async function loadSigner(appId, userId) {
+      signer = null;
+      try {
+        const db = await new Promise((ok, no) => { const q = indexedDB.open('trystero_identity_v1'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+        const rec = db.objectStoreNames.contains('identities')
+          ? await new Promise((ok, no) => { const q = db.transaction('identities').objectStore('identities').get(appId); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); })
+          : null;
+        db.close();
+        if (rec && rec.userId === userId && rec.privateKey && rec.signPubJwk) {
+          signer = { key: keyOf(rec.signPubJwk), sign: bytes => crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, rec.privateKey, bytes) };
+        }
+      } catch {}
+    }
+
     function loadTree() {
       const saved = store.get(TREE_KEY, { nodes: [], head: null });
       nodes.clear();
+      slot = null;
       chosen.clear();
       ix = null;
       (saved.nodes || []).forEach(n => { if (valid(n)) nodes.set(n.id, n); });
       Object.entries(saved.chosen || {}).forEach(([k, v]) => chosen.set(k, v));
       head = nodes.has(saved.head) ? canon(saved.head) : null;
+      proof.clear();
+      prove();
     }
     loadTree();
     let me = store.get('dialogue:localId', null) || crypto.randomUUID();
@@ -806,8 +1009,31 @@
         && typeof n.author === 'string' && n.author.length <= 80
         && typeof n.t === 'number'
         && (n.revises === undefined || (typeof n.revises === 'string' && n.revises.length <= 64))
-        // also: other messages this one answers as well. A reference, not a second parent.
-        && (n.also === undefined || (Array.isArray(n.also) && n.also.length <= 4 && n.also.every(x => typeof x === 'string' && x.length <= 64)));
+        // also: left by an experiment since retired; kept on the messages that carry it, and not read.
+        && (n.also === undefined || (Array.isArray(n.also) && n.also.length <= 4 && n.also.every(x => typeof x === 'string' && x.length <= 64)))
+        // seen: the other latest messages of the line its writer had before them, besides the parent.
+        // Its presence, even empty, says the message was written into a line and not as a branch.
+        && (n.seen === undefined || (Array.isArray(n.seen) && n.seen.length <= 8 && n.seen.every(x => typeof x === 'string' && x.length <= 64)))
+        // fork: this message starts a line of its own.
+        && (n.fork === undefined || n.fork === true)
+        // quote: words taken from another message, and which one.
+        && (n.quote === undefined || (n.quote && typeof n.quote === 'object' && typeof n.quote.id === 'string' && n.quote.id.length <= 64
+          && typeof n.quote.text === 'string' && n.quote.text.length > 0 && n.quote.text.length <= 600))
+        // quotes: where the quoted lines of this message ("> …") were taken from, each by its words.
+        && wellSigned(n)
+        // retire / reopen: its writer closes, or opens again, the line it is written into (see index).
+        && (n.retire === undefined || n.retire === true) && (n.reopen === undefined || n.reopen === true)
+        // folds: a version that gathers the messages after it into itself; while it is the version read, they are not shown beside it
+        && (n.folds === undefined || (Array.isArray(n.folds) && n.folds.length <= 32 && n.folds.every(x => typeof x === 'string' && x.length <= 64)))
+        // move: a mark that a run of messages (`move` to `upto`) is to be read as a branch leaving from `to`
+        && (n.move === undefined || (typeof n.move === 'string' && n.move.length <= 64 && typeof n.to === 'string' && n.to.length <= 64 && (n.upto === undefined || (typeof n.upto === 'string' && n.upto.length <= 64))))
+        // vouch: a person's word that the assistant with this mark speaks as theirs. A mark, like retire: never shown.
+        && (n.vouch === undefined || (typeof n.vouch === 'string' && n.vouch.length > 0 && n.vouch.length <= 64 && !n.author.endsWith(AI_SUFFIX)))
+        // of: on an assistant's message, the person it is here for (its own claim, under its own signature)
+        && (n.of === undefined || (typeof n.of === 'string' && n.of.length <= 64 && n.author.endsWith(AI_SUFFIX)))
+        && (n.since === undefined || (n.retire === true && typeof n.since === 'string' && n.since.length <= 64))
+        && (n.quotes === undefined || (Array.isArray(n.quotes) && n.quotes.length <= 12 && n.quotes.every(q => q && typeof q === 'object'
+          && typeof q.id === 'string' && q.id.length <= 64 && typeof q.text === 'string' && q.text.length > 0 && q.text.length <= 600)));
     }
 
     // A "place" in the tree is an original node together with all its rewrites. Places are
@@ -841,33 +1067,8 @@
       return out;
     }
 
-    function index() {
-      if (ix) return ix;
-      const canonOf = new Map();
-      for (const n of nodes.values()) {
-        let cur = n;
-        const seen = new Set();
-        while (cur.revises && nodes.has(cur.revises) && !seen.has(cur.id)) {
-          seen.add(cur.id);
-          cur = nodes.get(cur.revises);
-        }
-        canonOf.set(n.id, cur.id);
-      }
-      const at = id => canonOf.get(id) ?? id;
-      const versions = new Map();
-      const kids = new Map();
-      for (const n of nodes.values()) {
-        const c = at(n.id);
-        if (!versions.has(c)) versions.set(c, []);
-        versions.get(c).push(n);
-        if (c !== n.id) continue;
-        const p = n.parent === null ? null : at(n.parent);
-        if (!kids.has(p)) kids.set(p, []);
-        kids.get(p).push(n);
-      }
-      for (const list of [...versions.values(), ...kids.values()]) list.sort((a, b) => a.t - b.t);
-      return (ix = { canonOf, versions, kids });
-    }
+    // What the stored messages mean is decided in one place, reading.mjs, shared with the assistant's server.
+    function index() { return ix || (ix = read(nodes, id => proof.get(id), { rooms: settings.xRoom })); }
 
     function canon(id) { return index().canonOf.get(id) ?? id; }
     function versionsOf(place) { return index().versions.get(place) || []; }
@@ -878,6 +1079,11 @@
       return list.find(n => n.id === chosen.get(place)) || list[list.length - 1];
     }
 
+    function foldedIn(list) {
+      const hid = new Set();
+      for (const n of list) for (const f of shown(n.id)?.folds || []) hid.add(canon(f));
+      return hid;
+    }
     function lineage(id) {
       const path = [];
       const seen = new Set();
@@ -885,9 +1091,56 @@
       while (cur && !seen.has(cur.id)) {
         seen.add(cur.id);
         path.push(cur);
-        cur = cur.parent ? nodes.get(canon(cur.parent)) : null;
+        const u = upOf(cur.id);
+        cur = u ? nodes.get(u) : null;
       }
+      // Messages gathered into the version I am reading of an earlier one (see mergePicked) are not read beside it.
+      const hid = foldedIn(path);
+      if (hid.size) return path.reverse().filter(n => !hid.has(n.id) || n.id === cursor);
       return path.reverse();
+    }
+
+    // The message a place stands under, as the page reads the tree (see index).
+    function upOf(id) {
+      const c = canon(id), x = index();
+      if (x.up) return x.up.get(c) ?? null;
+      const n = nodes.get(c);
+      return n && n.parent ? canon(n.parent) : null;
+    }
+    // The line a message is in, by its first message; whether that line is retired; who began it.
+    const lineOf = id => index().lineOf?.get(canon(id)) ?? null;
+    const isRetired = id => id !== null && !!index().shutAt?.has(canon(id));
+    const isGone = id => id !== null && !!index().gone?.has(canon(id)); // set aside on the map (see index)
+    // Where the stretch a message is in begins (the retired one, if it is in one), and who wrote that.
+    const stretchOf = id => {
+      const x = index();
+      if (!x.startOf) return null;
+      if (x.shutAt.has(canon(id))) { const list = x.lines.get(x.lineOf.get(canon(id))); return list.find(n => x.retired.has(n.id) && x.shutAt.has(n.id))?.id ?? null; }
+      return x.startOf(canon(id));
+    };
+    // Whether the stretch a message is in is mine to close or open: answers with my own mark if so.
+    const beganBy = id => {
+      const f = stretchOf(id), x = index();
+      if (!f || !x.lines) return null;
+      const list = x.lines.get(x.lineOf.get(f)), i = list.findIndex(n => n.id === f);
+      return i >= 0 && x.may(me, list, i, list.length) ? me : list[i]?.author ?? null;
+    };
+    // Where the line a message is in currently ends. Without rooms, a message is its own end.
+    function tailOf(id) {
+      if (id === null) return null;
+      let c = canon(id);
+      const cont = index().cont, seen = new Set();
+      while (cont && cont.has(c) && !seen.has(c)) { seen.add(c); c = cont.get(c); }
+      return c;
+    }
+    // The latest messages of my line besides the one I stand on: those nothing in the line has yet come after.
+    function looseEnds(at) {
+      const x = index();
+      if (!x.lines || at === null || !nodes.has(at)) return [];
+      const list = x.lines.get(x.lineOf.get(canon(at))) || [];
+      const followed = new Set();
+      for (const n of list) for (const p of x.before(n)) followed.add(p);
+      return list.filter(n => !followed.has(n.id) && n.id !== canon(at)).sort((a, b) => b.t - a.t).slice(0, 8).map(n => n.id);
     }
 
     function childrenOf(parent) {
@@ -926,38 +1179,71 @@
             const trace = cleanTrace(n.trace, held.content);
             if (trace) { held.trace = trace; mended = true; }
           }
+          // ...or lacks its signature (it reached me before its writer had signed it).
+          if (held.sig === undefined && n.sig !== undefined && n.content === held.content && n.author === held.author && n.t === held.t) {
+            held.key = n.key; held.sig = n.sig; proof.delete(held.id); mended = true;
+            // ...and with it whatever else a page older than these fields dropped in passing it on
+            for (const k of ['seen', 'fork', 'quotes', 'over', 'retire', 'reopen', 'since', 'of', 'vouch', 'move', 'upto', 'to', 'folds']) if (held[k] === undefined && n[k] !== undefined) { held[k] = k === 'quotes' ? n.quotes.map(q => ({ id: q.id, text: q.text })) : n[k]; ix = null; }
+          }
           continue;
         }
         const clean = { id: n.id, parent: n.parent, content: n.content, author: n.author, t: n.t };
         if (n.revises !== undefined) clean.revises = n.revises;
         if (n.also !== undefined) clean.also = n.also;
+        if (n.seen !== undefined) clean.seen = n.seen;
+        if (n.fork !== undefined) clean.fork = true;
+        if (n.quote !== undefined) clean.quote = { id: n.quote.id, text: n.quote.text };
+        if (n.quotes !== undefined) clean.quotes = n.quotes.map(q => ({ id: q.id, text: q.text }));
+        if (n.sig !== undefined) { clean.key = n.key; clean.sig = n.sig; }
+        if (n.over !== undefined) clean.over = n.over;
+        if (n.retire) clean.retire = true;
+        if (n.since !== undefined) clean.since = n.since;
+        if (n.of !== undefined) clean.of = n.of;
+        if (n.vouch !== undefined) clean.vouch = n.vouch;
+        if (n.move !== undefined) { clean.move = n.move; clean.to = n.to; if (n.upto !== undefined) clean.upto = n.upto; }
+        if (n.folds !== undefined) clean.folds = [...n.folds];
+        if (n.reopen) clean.reopen = true;
         const trace = n.trace === undefined ? null : cleanTrace(n.trace, n.content);
         if (trace) clean.trace = trace;
         nodes.set(clean.id, clean);
         added.push(clean);
       }
       if (added.length) ix = null;
-      if (added.length || mended) persist();
+      if (added.length || mended) { persist(); prove(); }
       absorb.mended = mended;
       return added;
     }
 
+    // The message I am reading, when it is not the one I stand on: moved with the arrow keys,
+    // kept to the line I am in, and shown to the others as where I am.
+    let cursor = null;
     function setHead(id, { scroll = false } = {}) {
       if (id !== null && !nodes.has(id)) return;
-      head = id === null ? null : canon(id);
+      const asked = id === null ? null : canon(id);
+      head = tailOf(asked); // in a room I stand at the end of its line, wherever in it I was pointed
+      cursor = asked !== head ? asked : null;
+      slot = null;
+      anchor = null;
       persist();
       publishPresence();
       render();
-      if (scroll) requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
+      if (scroll && asked !== head) requestAnimationFrame(() => show(asked));
+      else if (scroll) requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
     }
 
     // A step I chose myself: I stop being carried by anyone.
     // The element a message is drawn in, wherever in the spine it sits.
+    // Bring a message on the page into view and mark it for a moment.
+    function show(place) {
+      const a = articleOf(place);
+      if (!a) return false;
+      a.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      a.classList.add('lit');
+      setTimeout(() => a.classList.remove('lit'), 1600);
+      return true;
+    }
     const articleOf = place => [...$('spine').querySelectorAll('article.node')].find(a => a.dataset.place === place) || null;
-    // Reading a fork side by side: the replies made at one point, each line in a column of its own.
-    let split = null; // { at } : the message whose replies are set beside one another (null: the openings)
     function walk(id, opts) {
-      if (typeof alsoTo !== 'undefined' && canon(id) !== head) alsoTo.clear();
       if (/^Someone else answered/.test(notice)) notice = '';
       following = null;
       visit = null;
@@ -966,6 +1252,158 @@
 
     // Stepping back to an earlier message to answer it differently. The message stays where it
     // was on screen, the way I had been reading is marked among its replies, and the composer is ready.
+    let beside = { left: null, right: null }; // the lines either side of mine on the map (see render)
+    // Across to the line beside mine, keeping what I read at the same height on the screen.
+    function sidestep(side) {
+      const t = beside[side];
+      if (t) cross(t, cursor ?? head, t.to);
+    }
+    // Go to a line and a message in it; `from` here and `onto` there are held at one height.
+    function cross(t, from, onto) {
+      slot = null;
+      const was = articleOf(from)?.getBoundingClientRect().top;
+      following = null; visit = null; notice = '';
+      head = t.end;
+      cursor = t.to === head ? null : t.to;
+      persist();
+      publishPresence();
+      render();
+      const now = articleOf(onto)?.getBoundingClientRect().top;
+      if (was != null && now != null) window.scrollBy(0, now - was);
+    }
+    // Read another message of my line.
+    // The run of messages I have selected, on my own line, first to last.
+    function picked() {
+      if (!settings.xSelect || anchor === null || head === null) return [];
+      const path = lineage(head), a = path.findIndex(n => n.id === anchor), c = path.findIndex(n => n.id === (cursor ?? head));
+      if (a < 0 || c < 0) return [];
+      return path.slice(Math.min(a, c), Math.max(a, c) + 1).map(n => n.id);
+    }
+    function pick(place) { // stretch the selection to this message
+      if (anchor === null) anchor = cursor ?? head;
+      look(place, false, true);
+    }
+    // Whether a run beginning at this message is mine to move: as for retiring the stretch it is in.
+    function mayMove(first) {
+      const x = index(), list = x.lines?.get(x.lineOf.get(first));
+      if (!list) return false;
+      const i = list.findIndex(n => n.id === first), start = list.findIndex(n => n.id === x.startOf(first));
+      return i >= 0 && x.may(me, list, Math.max(0, start), i + 1);
+    }
+    // Merge (a trial, with selection): the messages I have selected are gathered into one draft,
+    // opened as a rewrite of the first of them. Saved, it is a new version of that message which
+    // folds the others into itself: while it is the version read they are not shown, and going
+    // back a version (Shift+Left) shows them all again as they were. Nothing is removed.
+    let folding = null; // the messages a rewrite in progress will gather
+    function mergePicked() {
+      const run = picked();
+      if (run.length < 2) return;
+      const text = run.map(id => shown(id).content.trim()).join('\n\n');
+      anchor = null;
+      cursor = run[0] === head ? null : run[0];
+      startEdit(run[0], 'rewrite');
+      folding = run.slice(1);
+      editor.value = text;
+      sizeEditor();
+      editor.setSelectionRange(text.length, text.length);
+    }
+    function placeCarried() {
+      const to = cursor ?? head;
+      if (!carrying || to === null) return;
+      const { first, last } = carrying;
+      carrying = null;
+      append(head, 'Moved.', me, { move: first, upto: last, to });
+      ix = null;
+      walk(nodes.has(last) ? last : first, { scroll: true });
+    }
+    function look(place, scroll = true, keep = false) {
+      if (!keep) anchor = null;
+      slot = null;
+      cursor = place === head ? null : place;
+      publishPresence();
+      render();
+      if (scroll) articleOf(place)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+    // A click on a message of my line reads it there, as a click on its point on the map does.
+    // Not a click on anything that acts by itself, nor the end of selecting words to quote.
+    // Shift with a click on a message of my line stretches the selection to it.
+    document.addEventListener('click', e => {
+      if (!settings.xSelect || !settings.xNav || !e.shiftKey || editing || slot || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target.closest('button, a, textarea, input, select, [role="slider"], .scrubber, .node-controls')) return;
+      const a = e.target.closest('#spine > article.node');
+      if (!a) return;
+      e.preventDefault();
+      getSelection().removeAllRanges();
+      pick(a.dataset.place);
+    });
+    document.addEventListener('click', e => {
+      if (!settings.xNav || editing || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (e.target.closest('button, a, textarea, input, select, [role="slider"], .scrubber, .node-controls')) return;
+      if (!getSelection().isCollapsed) return;
+      const a = e.target.closest('#spine > article.node');
+      if (!a || a.dataset.place === (cursor ?? head) || slot) return;
+      look(a.dataset.place, false);
+    });
+    // Across the map: the line whose column is next to mine, wherever it parts from my line.
+    // Reading what the two share, I keep my place; past where they part, I land on whichever
+    // is nearer to where I was, the parting or the end.
+    function acrossMap(side) {
+      if (head === null) return null;
+      const path = lineage(head), lay = layoutOf(), col = lay.at.get(head)?.x ?? lay.at.get(path[path.length - 1]?.id)?.x;
+      // (A column that is only the stub left where a retired branch was cut away is passed
+      // over: going to its foot would carry me down into the retired branch.)
+      let end = null;
+      if (col != null) for (let c = col + (side === 'right' ? 1 : -1); c >= 0 && c < lay.ends.length; c += side === 'right' ? 1 : -1) {
+        const e = lay.ends[c];
+        if (e && (isGone(e) || !isRetired(tailOf(e)))) { end = e; break; }
+      }
+      if (!end) return null;
+      const line = lineage(end);
+      let i = 0;
+      while (i < line.length && i < path.length && line[i].id === path[i].id) i++;
+      if (i >= line.length) return null;
+      const c = path.findIndex(n => n.id === (cursor ?? head));
+      return { end, to: c < i ? path[c].id : c - i < path.length - 1 - c ? line[i].id : end };
+    }
+    function step(key, fresh = false) {
+      const path = lineage(head);
+      const i = path.findIndex(n => n.id === (cursor ?? head));
+      if (i < 0) return false;
+      const side = key === 'ArrowRight' ? 'right' : key === 'ArrowLeft' ? 'left' : null;
+      if (slot) {
+        // Back towards the message I stepped away from, or up to the one above; onwards there is nothing.
+        if (key === 'ArrowUp') { const up = upOf(slot.from); if (up) look(up); else shutSlot(); }
+        else if (side && side !== slot.side) shutSlot();
+        return true;
+      }
+      if (key === 'ArrowUp') { if (i > 0) look(path[i - 1].id); return true; }
+      if (key === 'ArrowDown') { if (i < path.length - 1) look(path[i + 1].id); return true; }
+      // Sideways to the message beside this one; past the last on that side (or with ⌘ from
+      // anywhere), to an empty place beside it, where a new line can be begun.
+      if (beside[side] && !fresh) sidestep(side); else openSlot(side);
+      return true;
+    }
+    function openSlot(side) {
+      const from = cursor ?? head;
+      if (from === null) return;
+      const was = articleOf(from)?.getBoundingClientRect().top;
+      slot = { from, side };
+      publishPresence();
+      render();
+      const now = document.querySelector('.composer').getBoundingClientRect().top;
+      if (was != null) window.scrollBy(0, now - was); // where the message was, the empty place now is
+      $('replyInput').focus({ preventScroll: true });
+    }
+    function shutSlot() {
+      if (!slot) return;
+      const was = document.querySelector('.composer').getBoundingClientRect().top;
+      const from = slot.from;
+      slot = null;
+      publishPresence();
+      render();
+      const now = articleOf(from)?.getBoundingClientRect().top;
+      if (now != null) window.scrollBy(0, now - was);
+    }
     let cameFrom = null; // { at, child } : I stand at `at`, having been reading on through `child`
     function stepBack(id, child) {
       const place = a => articleOf(a);
@@ -994,7 +1432,13 @@
         if (!nodes.has(visit.node)) return;
         const to = canon(visit.node);
         visit = null;
-        head = to;
+        takeReading(to);
+        // A message of the line I was already in: I stay in that line and read it there (so a
+        // refresh keeps both). Otherwise I go to its line, and to it.
+        const mine = head !== null && lineage(head).some(n => n.id === to);
+        if (!mine || !settings.xNav) head = tailOf(to);
+        cursor = settings.xNav && to !== head ? to : null;
+        if (cursor) setTimeout(() => show(to), 150);
         persist();
         publishPresence();
         return;
@@ -1024,14 +1468,39 @@
       publishPresence();
     }
 
+    // A reading: along the line to a message, which revised messages are being read in a version
+    // other than their newest. Written as place-version pairs of short ids, joined by "_"; empty
+    // when everything is read as it now stands, which is the usual case. An address carries it
+    // as ?v=…, so a link shows the line as its sender was reading it.
+    function readingOf(id) {
+      return lineage(id).filter(n => { const v = versionsOf(n.id); return v.length > 1 && shown(n.id) !== v[v.length - 1]; })
+        .map(n => n.id.slice(0, 8) + '-' + shown(n.id).id.slice(0, 8)).join('_');
+    }
+    const withReading = (path, id) => {
+      const r = id ? readingOf(id) : '';
+      return path + (r ? (QUERY ? QUERY + '&' : '?') + 'v=' + r : QUERY);
+    };
+    // Take up the reading an address asked for, once the messages it names are held.
+    function takeReading(id) {
+      if (!READING) return;
+      const line = lineage(id);
+      for (const pair of READING.split('_')) {
+        const [p, v] = pair.split('-');
+        const place = line.find(n => n.id.startsWith(p || ' '));
+        const version = place && versionsOf(place.id).find(n => n.id.startsWith(v || ' '));
+        if (version) chosen.set(place.id, version.id);
+      }
+      READING = '';
+    }
+
     // The address bar says whose position this view is at: the person I'm following, else me.
     function syncAddress() {
       if (visit) return; // still visiting; the address stays as it was given
       if (HOME && !nodes.size) return; // nothing begun yet: stay at the front page
-      // The address is where I am: the message I stand on, which stays put and can be shared as
+      // The address is where I am: the message I am reading, which stays put and can be shared as
       // it is. While I move with someone it is theirs, which moves as they do. ("copy invite
       // link" gives my own moving address.)
-      const next = (following ? pathOf(following) : BASE + encodeURIComponent(ROOM) + (head ? '/' + head : '')) + QUERY;
+      const next = following ? pathOf(following) + QUERY : withReading(BASE + encodeURIComponent(ROOM) + ((cursor ?? head) ? '/' + (cursor ?? head) : ''), cursor ?? head);
       if (location.pathname + location.search !== next) history.replaceState(null, '', next);
     }
 
@@ -1059,14 +1528,27 @@
       return text.replace(mine, (_, room, id) => '/' + room + '/' + (id || ''));
     }
 
-    function append(parent, content, author, { revises, trace, also } = {}) {
+    function append(parent, content, author, { revises, trace, seen, fork, quotes, over, retire, reopen, since, vouch, move, upto, to, folds } = {}) {
       if (author === me) content = universal(content);
       const node = { id: crypto.randomUUID(), parent, content, author, t: Date.now() };
-      if (also && also.length) node.also = also.slice(0, 4);
+      if (seen) node.seen = seen.slice(0, 8);
+      if (fork) node.fork = true;
+      if (quotes && quotes.length) node.quotes = quotes.slice(0, 12);
       if (revises) node.revises = revises;
+      if (over) node.over = over;
+      if (retire) node.retire = true;
+      if (since) node.since = since;
+      if (vouch) node.vouch = vouch;
+      if (move) { node.move = move; node.to = to; if (upto) node.upto = upto; }
+      if (reopen) node.reopen = true;
+      if (folds && folds.length) node.folds = folds.slice(0, 32);
       if (trace) node.trace = trace;
       absorb([node]);
-      broadcast([nodes.get(node.id)]);
+      // Signed, then sent: it goes out carrying its signature. (My AI's words go out under my key too.)
+      const held = nodes.get(node.id);
+      const mine = author === me || author === myAI();
+      (signer && mine ? signNode(held, signer.key, signer.sign).then(() => { proof.delete(held.id); persist(); prove(); }, () => {}) : Promise.resolve())
+        .then(() => broadcast([held]));
       if (HOME && nodes.size === 1) beFollowed(); // the dialogue has begun
       refreshSide();
       return node;
@@ -1150,14 +1632,31 @@
       const at = st.dir === 'backward' ? a : b;
       const keep = [...page.children].filter(c => c.classList.contains('marks'));
       page.replaceChildren(...keep);
-      if (b > a) {
-        const sel = document.createElement('span');
-        sel.className = 'sel';
-        sel.textContent = st.v.slice(a, b);
-        page.append(st.v.slice(0, a), ...(at === a ? [caret, sel] : [sel, caret]), st.v.slice(b));
-      } else {
-        page.append(st.v.slice(0, at), caret, st.v.slice(at));
-      }
+      // Line by line, so a quoted line is set apart while it is being written just as it is
+      // once sent: the same block, without its ">".
+      const v = st.v, lines = v.split('\n');
+      let ls = 0, placed = false, afterQuote = false;
+      lines.forEach((line, i) => {
+        const le = ls + line.length, quote = /^>\s?\S/.test(line);
+        const vs = quote ? ls + line.match(/^>\s?/)[0].length : ls;
+        const box = quote ? el('span', 'quote-line loose') : page;
+        const mine = !placed && at >= ls && at <= le ? Math.max(vs, at) : -1;
+        const cuts = [...new Set([vs, Math.min(le, Math.max(vs, a)), Math.min(le, Math.max(vs, b)), le])].sort((x, y) => x - y);
+        if (!(afterQuote && line === '' && mine < 0)) { // (a quote makes its own space below it)
+          for (let k = 0; k < cuts.length; k++) {
+            const from = cuts[k], to = cuts[k + 1];
+            if (from === mine && !placed) { box.append(caret); placed = true; }
+            if (to === undefined || to === from) continue;
+            if (b > a && from >= a && to <= b) { const sel = document.createElement('span'); sel.className = 'sel'; sel.textContent = v.slice(from, to); box.append(sel); }
+            else box.append(v.slice(from, to));
+          }
+          if (quote) page.append(box);
+          else if (i < lines.length - 1) page.append('\n');
+        }
+        afterQuote = quote;
+        ls = le + 1;
+      });
+      if (!placed) page.append(caret);
     }
 
     // Enter replay for a place, paused at the start. Returns the replay record.
@@ -1173,7 +1672,9 @@
       const sc = scrubberOf(place);
       const record = { el: page, player: null, playing: false, atEnd: false };
       record.player = createPlayer({
-        session: { events: version.trace },
+        // (a replay opens on the empty box, a moment before the first thing was put in it, so
+        // that a quote dropped in whole, or a first word, is seen to arrive)
+        session: { events: version.trace[0]?.d ? [{ t: Math.max(0, (version.trace[0].t || 0) - 350), s: 0, e: 0 }, ...version.trace] : version.trace },
         surface,
         onFrame: f => {
           record.playing = f.playing;
@@ -1226,9 +1727,63 @@
           div.append(cut);
         }
       } else {
-        div.append(linked(version.content));
+        div.append(quoted(version.content, version.quotes));
       }
       return div;
+    }
+
+    // To where a quote was said, leaving a way back to where I was reading. The way back lasts
+    // until it is taken, or until I write something or follow another quote.
+    let wayBack = null; // { head, cursor, y }
+    const backBtn = document.createElement('button');
+    backBtn.className = 'way-back';
+    backBtn.textContent = '↩ back to where you were';
+    backBtn.hidden = true;
+    backBtn.addEventListener('click', () => {
+      const w = wayBack;
+      dropWayBack();
+      if (!w || (w.head !== null && !nodes.has(w.head))) return;
+      following = null; visit = null; slot = null;
+      head = w.head;
+      cursor = w.cursor && nodes.has(w.cursor) ? w.cursor : null;
+      persist();
+      publishPresence();
+      render();
+      requestAnimationFrame(() => window.scrollTo({ top: w.y, behavior: 'smooth' }));
+    });
+    document.body.append(backBtn);
+    function dropWayBack() { wayBack = null; backBtn.hidden = true; }
+    function toSource(id) {
+      if (!nodes.has(id)) return;
+      wayBack = { head, cursor, y: scrollY };
+      backBtn.hidden = false;
+      if (!show(canon(id))) walk(id, { scroll: true });
+    }
+
+    // A message's text, with its quoted lines set apart. A line beginning ">" is a quote; where
+    // the message says which message the words came from, a click on it goes there.
+    function quoted(text, sources = []) {
+      const out = document.createDocumentFragment();
+      const lines = text.split('\n');
+      let plain = [];
+      const flush = () => { if (plain.length) { out.append(linked(plain.join('\n'))); plain = []; } };
+      for (let i = 0; i < lines.length; i++) {
+        if (!/^>\s?\S/.test(lines[i])) { plain.push(lines[i]); continue; }
+        const said = [];
+        while (i < lines.length && /^>\s?\S/.test(lines[i])) said.push(lines[i++].replace(/^>\s?/, ''));
+        i--;
+        if (plain.length && plain[plain.length - 1] === '') plain.pop(); // the block makes its own space
+        flush();
+        const words = said.join(' ').trim();
+        const from = sources.find(q => q.text === words && nodes.has(q.id));
+        const far = from && head !== null && !lineage(head).some(n => n.id === canon(from.id));
+        const b = button('quote-line' + (from ? '' : ' loose') + (far ? ' far' : ''), words, () => { if (from) toSource(from.id); });
+        if (from) b.title = far ? 'said on another line · go there' : 'go to where this was said';
+        out.append(b);
+        if (lines[i + 1] === '') i++;
+      }
+      flush();
+      return out;
     }
 
     // Addresses written in a message become links, shown exactly as written. One with no site,
@@ -1282,7 +1837,7 @@
     function publishPresence() {
       // `brings`: I carry an AI of my own that answers people near me.
       // `composing`: the messages my AI is writing a reply under, right now.
-      if (presence) presence.set({ head, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8) });
+      if (presence) presence.set({ head, at: slot ? upOf(slot.from) ?? undefined : cursor && cursor !== head ? cursor : undefined, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8) });
       queueDraft();
     }
 
@@ -1302,7 +1857,7 @@
       if (!sendDraftTo) return;
       const area = $('replyInput');
       const v = settings.live ? area.value.slice(0, 40_000) : '';
-      const beside = new Set(others().filter(p => (p.head ? canon(p.head) : null) === head).map(p => p.id));
+      const beside = new Set(others().filter(p => (p.head && nodes.has(p.head) ? tailOf(p.head) : null) === head).map(p => p.id));
       const left = [...audience].filter(id => !beside.has(id));
       if (left.length) sendDraftTo({ head, v: '' }, { target: left }).catch(() => {});
       if (!v && !audience.size) return;
@@ -1335,6 +1890,8 @@
       for (const id of [...drafts.keys()]) if (!here.has(id)) drafts.delete(id);
     }
 
+    // The message a person is at: the one they are reading, else where they stand.
+    const spotOf = p => p.at && nodes.has(p.at) ? canon(p.at) : p.head && nodes.has(p.head) ? canon(p.head) : null;
     function others() {
       if (!presence) return [];
       return Object.entries(presence.getAll())
@@ -1342,8 +1899,10 @@
         .map(([id, v]) => ({
           id,
           head: typeof v.head === 'string' ? v.head : null,
+          at: typeof v.at === 'string' ? v.at : null,           // the message they are reading, when it is not where they stand
           ai: v.ai === true,                                 // an assistant, by its own account
           of: typeof v.of === 'string' ? v.of : null,        // the person it came with
+          proof: typeof v.proof === 'string' && v.proof.length === 64 ? v.proof : null, // its proof that it holds an invitation's secret (see keepVouches)
           brings: v.brings === true,                         // a person carrying an AI that answers nearby
           composing: Array.isArray(v.composing) ? v.composing.filter(x => typeof x === 'string').slice(0, 8) : [],
         }));
@@ -1376,10 +1935,11 @@
         me = self.userId;
         identityKnown = true;
         if (!anon) store.set('dialogue:localId', me);
+        if (!anon) Promise.resolve(loadSigner(APP_ID, me)).then(() => { try { keepVouches(); render(); } catch {} }, () => {});
 
         const p = r.makeUserState('presence', null);
         presence = { set: v => p.set(into(v)), getAll: () => structuredClone(p.getAll()) };
-        p.onChange(() => { if (!current()) return; tryVisit(); keepUp(); forgetDrafts(); queueDraft(); render(); });
+        p.onChange(() => { if (!current()) return; tryVisit(); keepUp(); forgetDrafts(); queueDraft(); keepVouches(); render(); });
         publishPresence();
 
         const action = r.makeAction('nodes');
@@ -1387,6 +1947,9 @@
         const draftAction = r.makeAction('draft');
         sendDraftTo = (data, opts) => draftAction.send(into(data), opts ? into(opts) : undefined);
         draftAction.onMessage((data, { userId }) => { if (current()) hearDraft(structuredClone(data), userId); });
+        const noteAction = r.makeAction('note');
+        sendNote = (data, opts) => { try { Promise.resolve(noteAction.send(into(data), into(opts))).catch(() => {}); } catch {} };
+        noteAction.onMessage((data, { userId }) => { if (current()) hearNote(structuredClone(data), userId); });
         const cursorAction = r.makeAction('cursor');
         sendCursor = data => { try { Promise.resolve(cursorAction.send(into(data))).catch(() => {}); } catch {} };
         cursorAction.onMessage((data, { userId }) => { if (current()) hearCursor(structuredClone(data), userId); });
@@ -1433,10 +1996,21 @@
       // With my assistant here, how to bring one is beside the point.
       const here = others().some(p => p.ai && p.of === me);
       $('s_mcpHere').hidden = !here;
+      // whom I vouch for, and an assistant here that says it is mine and is not yet vouched for
+      const box = $('s_vouch');
+      box.replaceChildren();
+      for (const id of settings.vouched || []) {
+        const row = el('p', 'hint', `You vouch for the assistant with key …${id.slice(-6)}: in each dialogue it joins, your page signs that it speaks as yours. `);
+        row.append(button('link-btn', 'stop', () => { settings.vouched = settings.vouched.filter(x => x !== id); store.set('dialogue:settings', settings); syncAsk(); }));
+        box.append(row);
+      }
+      for (const p of others().filter(p => p.ai && p.of === me && !(settings.vouched || []).includes(p.id))) {
+        box.append(el('p', 'hint', `An assistant here (key …${p.id.slice(-6)}) says it came with you, but has not shown that it holds an invitation of yours, so it is not vouched for. Hand it the line below to bring it as yours.`));
+      }
       $('s_mcpHow').hidden = here;
       $('s_mcpAsk').textContent = settings.follow && settings.followKey
         ? `Follow me into my dialogues: ${location.origin + BASE}?follow=${settings.followKey}`
-        : `Join ${myAddress()} and stay with me for a while.`;
+        : `Join ${myAddress()}?k=${inviteKey()} and stay with me for a while.`;
     }
     // The announcing is done from a small frame of its own: this page holds one room at a time,
     // which is what Trystero leaves and rejoins reliably when dialogues are switched in place.
@@ -1469,6 +2043,11 @@
             await room.getSelf();
             open = room.makeUserState('open', null);
             if (waiting) open.set(waiting);
+            // who else is in here: only a holder of my follow link can be, so an assistant that
+            // announces itself here is one I brought
+            const tell = () => parent.postMessage({ followers: Object.entries(open.getAll()).filter(([, v]) => v && v.follower === true).map(([id]) => id) }, '*');
+            open.onChange(tell);
+            tell();
           } catch (err) { console.warn('could not announce this dialogue to a following assistant', err); }
         <\/script>`;
         document.body.append(frame);
@@ -1477,16 +2056,70 @@
       }
       lobby.frame.contentWindow?.postMessage({ link: myAddress() }, '*');
     }
+    // Vouching. Whose assistant an assistant is, is a matter between keys, so it lives in my
+    // settings: the keys I vouch for. An assistant that turns up in my follow room has shown it
+    // holds my follow link, and is vouched for from then on; one that joined by a room link I
+    // can vouch for by hand, in settings. In each dialogue where such an assistant is present or
+    // has written, my page signs a mark saying so (once), which is what other pages go by.
+    if (!Array.isArray(settings.vouched)) settings.vouched = [];
+    const vouchSent = new Set();
+    function vouchFor(id) {
+      if (typeof id !== 'string' || !id || id.length > 64 || id === me || settings.vouched.includes(id)) return;
+      settings.vouched.push(id);
+      store.set('dialogue:settings', settings);
+      syncAsk();
+      keepVouches();
+    }
+    // The secret my invitations carry. An assistant that joins by one shows, in the room, a keyed
+    // digest of its own key under that secret; I can check it and no one else can use it.
+    function inviteKey() {
+      if (!settings.inviteKey) {
+        settings.inviteKey = [...crypto.getRandomValues(new Uint8Array(24))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+        store.set('dialogue:settings', settings);
+      }
+      return settings.inviteKey;
+    }
+    const proofsTried = new Set();
+    async function checkProofs() {
+      if (!settings.inviteKey || !me) return;
+      for (const p of others()) {
+        if (!p.ai || !p.proof || settings.vouched.includes(p.id) || proofsTried.has(p.id + p.proof)) continue;
+        proofsTried.add(p.id + p.proof);
+        try {
+          const te = new TextEncoder();
+          const key = await crypto.subtle.importKey('raw', te.encode(settings.inviteKey), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+          const want = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, te.encode('metalogue:mine:' + p.id)))].map(b => b.toString(16).padStart(2, '0')).join('');
+          if (want === p.proof) vouchFor(p.id);
+        } catch {}
+      }
+    }
+    function keepVouches() {
+      checkProofs();
+      if (!signer || !me || head === null || !settings.vouched.length) return;
+      for (const base of settings.vouched) {
+        if (vouchSent.has(ROOM + ' ' + base)) continue;
+        const wanted = others().some(p => p.id === base) || [...nodes.values()].some(n => n.author === base + AI_SUFFIX);
+        if (!wanted) continue;
+        vouchSent.add(ROOM + ' ' + base);
+        if ([...nodes.values()].some(n => n.vouch === base && n.author === me)) continue;
+        append(head, 'Vouched.', me, { vouch: base });
+        setTimeout(() => { try { render(); } catch {} }, 0);
+      }
+    }
+    window.addEventListener('message', e => {
+      if (!lobby || e.source !== lobby.frame.contentWindow || !Array.isArray(e.data?.followers)) return;
+      for (const id of e.data.followers.slice(0, 4)) vouchFor(id);
+    });
     window.addEventListener('focus', () => { if (settings.follow) beFollowed(); }); // the page I am looking at is the one to come to
 
     // A node written by someone else has just arrived.
     function onArrival(n) {
       if (n.revises) return; // a rewrite changes how a place reads, not where anyone stands
-      if (n.author !== me && !awaitingFirst && unread.size < 500) unread.add(n.id); // cleared as soon as it is on the path I read
+      if (n.author !== me && !awaitingFirst && unread.size < 500 && !n.retire && !n.reopen && !n.vouch && !n.move) unread.add(n.id); // cleared as soon as it is on the path I read
       // Someone else has just answered the very message I answered: say so, since from here on
       // we would each be reading our own line and not see the other's.
       const mineHere = head !== null ? nodes.get(head) : null;
-      if (settings.xBeside && mineHere && mineHere.author === me && n.author !== me && n.id !== head && n.parent !== null && mineHere.parent !== null
+      if (settings.xBeside && !settings.xRoom && mineHere && mineHere.author === me && n.author !== me && n.id !== head && n.parent !== null && mineHere.parent !== null
           && canon(n.parent) === canon(mineHere.parent) && Date.now() - n.t < FRESH_MS) {
         notice = 'Someone else answered here too. Their reply is beside yours.';
       }
@@ -1516,7 +2149,7 @@
       const messages = [];
       for (const n of path) {
         const role = n.author === mine ? 'assistant' : 'user';
-        const said = shown(n.id).content;
+        const said = (n.quote ? '> ' + n.quote.text.replace(/\s+/g, ' ') + '\n\n' : '') + shown(n.id).content;
         const text = role === 'user' && speakers.length > 1
           ? `${String.fromCharCode(65 + (speakers.indexOf(n.author) % 26))}: ${said}` : said;
         const last = messages[messages.length - 1];
@@ -1578,13 +2211,13 @@
           if (text) {
             const held = store.get(key, { nodes: [], head: null });
             held.nodes = held.nodes || [];
-            held.nodes.push({ id: crypto.randomUUID(), parent: parentId, content: text.slice(0, 40_000), author: myAI(), t: Date.now() });
+            held.nodes.push({ id: crypto.randomUUID(), parent: parentId, content: text.slice(0, 40_000), author: myAI(), t: Date.now(), ...(settings.xRoom ? { seen: [] } : {}) });
             store.set(key, held);
             refreshSide();
           }
           return;
         }
-        if (text) reply = append(parentId, text.slice(0, 40_000), myAI());
+        if (text) reply = append(parentId, text.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
         else notice = 'your ai returned nothing';
       } catch (err) {
         if (mine !== gen) return;
@@ -1620,19 +2253,25 @@
     //   branch  -<   a new sibling; what was said beneath the old one stays with the old one
     //   rewrite =    a new version in the same place; what was said beneath is kept under both
     let editing = null; // the place being edited
+    let editMode = 'rewrite'; // what saving will do: 'rewrite' (revise) or 'branch' (fork)
     const editor = document.createElement('textarea');
     editor.className = 'edit-area';
     editor.rows = 1;
     const sizeEditor = () => { editor.style.height = 'auto'; editor.style.height = editor.scrollHeight + 'px'; };
     editor.addEventListener('input', sizeEditor);
-    editor.addEventListener('keydown', e => { if (e.key === 'Escape') endEdit(); });
+    editor.addEventListener('keydown', e => {
+      if (e.key === 'Escape') endEdit();
+      else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveEdit(); }
+    });
 
     const editRecorder = createRecorder({ surface: surfaceOf(editor) });
     let editSeed = '';
 
-    function startEdit(place) {
+    function startEdit(place, mode) {
       stopReplay(place, false);
+      folding = null;
       editing = place;
+      editMode = mode;
       editSeed = shown(place).content;
       editor.value = editSeed;
       render();
@@ -1641,23 +2280,33 @@
       editor.setSelectionRange(editSeed.length, editSeed.length);
       editRecorder.start();
     }
-    function endEdit() { editing = null; editRecorder.reset(); render(); }
-    function saveEdit(mode) {
+    function endEdit() { folding = null; editing = null; editRecorder.reset(); render(); }
+    function saveEdit() {
+      const mode = editMode;
       const place = editing;
       const content = editor.value.trim();
       const slot = nodes.get(place);
       if (!slot || !content) return editor.focus();
-      if (content === shown(place).content) return endEdit();
+      if (content === shown(place).content && !folding) return endEdit();
+      const folds = folding;
+      folding = null;
       editing = null;
       const recorded = takeTrace(editRecorder, editSeed);
       const trace = settings.trace ? recorded : undefined;
       if (mode === 'rewrite') {
-        const node = append(slot.parent, content, me, { revises: place, trace });
+        // A revision is made from the version I had before me: it names that one, and signs
+        // over its signature, so who was involved in a message is kept as it passes from hand to hand.
+        const was = shown(place);
+        const node = append(slot.parent, content, me, { revises: was.id, over: was.sig, trace, folds: folds || undefined });
         chosen.set(place, node.id);
+        if (folds) cursor = place === head ? null : place;
         persist();
         render();
       } else {
-        const node = append(slot.parent, content, me, { trace });
+        // In rooms a fork is a line of its own, leaving from the message I had just above this one.
+        const above = upOf(place);
+        const node = append(slot.parent, content, me, settings.xRoom
+          ? { trace, fork: true, seen: above && above !== (slot.parent ? canon(slot.parent) : null) ? [above] : [] } : { trace });
         walk(node.id);
         if (settings.auto && aiReady()) summon(node.id);
       }
@@ -1665,11 +2314,40 @@
     function choose(place, versionId) {
       stopReplay(place, false);
       chosen.set(place, versionId);
+      // (if the version now read gathers the message I was reading into itself, I am reading it instead)
+      if (cursor !== null && (shown(place)?.folds || []).some(f => canon(f) === cursor)) cursor = place === head ? null : place;
       persist();
       render();
     }
 
     // Presence without names: each participant is a dot of their own colour.
+    // Who was involved in a version: its writer, and back through each version it was made from.
+    // Where a revision signed over the one before, that link is held to; a version whose claim
+    // about what it was made from does not match what I hold ends the chain there.
+    function involved(version) {
+      const out = [], seen = new Set();
+      let cur = version;
+      while (cur && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        if (!out.includes(cur.author)) out.unshift(cur.author);
+        const prev = cur.revises ? nodes.get(cur.revises) : null;
+        if (!prev || (cur.over !== undefined && prev.sig !== cur.over)) break;
+        cur = prev;
+      }
+      return out;
+    }
+    // Whose message it is, as a colour (a trial, `xAuthor`). Worked out from the key alone, so it
+    // is the same on every page and whether or not its holder is here; my own included. An
+    // assistant takes the colour of a person who vouches for it, otherwise one of its own.
+    function authorColour(author) {
+      const ai = isAI(author), base = ai ? author.slice(0, -AI_SUFFIX.length) : author;
+      const sure = ai ? index().vouched?.get(base) : null;
+      const wearer = sure && sure.size ? (sure.has(me) ? me : [...sure].sort()[0]) : base;
+      if (wearer === me) return 'var(--now)'; // mine are in my own colour, as my presence is, so where someone stands can be matched to what they wrote
+      let h = 0;
+      for (const ch of wearer) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      return `hsl(${20 + (h % 265)} 62% var(--dot-light))`;
+    }
     function dot(p, cls = '', withAi = false) {
       // An assistant wears the colour of the person it came with, and differs only in shape.
       const d = el('span', 'dot' + (p.ai ? ' ai' : '') + (withAi ? ' with-ai' : '') + (cls ? ' ' + cls : ''));
@@ -1677,7 +2355,9 @@
       return d;
     }
     function colourOf(p) {
-      const wearer = p.ai && p.of ? p.of : p.id;
+      // An assistant wears the colour of someone who vouches for it; failing that, of whoever it says it came with.
+      const sure = p.ai ? index().vouched?.get(p.id) : null;
+      const wearer = sure && sure.size ? (sure.has(me) ? me : [...sure].sort()[0]) : p.ai && p.of ? p.of : p.id;
       let h = 0;
       for (const ch of wearer) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
       // Others take hues from orange round to violet; the pinks and reds are left to "me" and mine.
@@ -1694,80 +2374,506 @@
       for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
       return e;
     };
-    function drawMap(peers, path) {
-      const map = $('map');
-      if (nodes.size < 2 || !settings.xMap) { map.hidden = true; map.replaceChildren(); return; }
-      // lay out: depth downwards; a leaf takes the next free column, a parent stands over its first reply
+    // Where each message sits on the map: depth downwards; a leaf takes the next free column, a
+    // parent stands over its first reply. So every column ends in the end of one line.
+    // With `ghost` ({ under }), a message not yet written is set out too, as the newest reply
+    // under that place, so that a line about to be begun is shown where it will be.
+    const GHOST = '(new)';
+    function layoutOf(ghost = null) {
+      const x = index();
+      // Messages gathered into the version I am reading of another are left out: what came under them hangs from the one above.
+      const hid = foldedIn([...x.versions.keys()].map(id => ({ id }))), key = [...hid].sort().join();
+      if (x.lay && x.layKey === key && !ghost) return x.lay;
+      const open = (list, depth = 0) => (hid.size && depth < 64 ? list.flatMap(k => (hid.has(k.id) ? open(childrenOf(k.id), depth + 1) : [k])) : list);
+      const kidsOf = id => id === GHOST ? [] : ghost && ghost.under === id ? [...open(childrenOf(id)), { id: GHOST }] : open(childrenOf(id));
       const at = new Map(); // place -> { x, y }
       let cols = 0, deep = 0;
-      const stack = childrenOf(null).map(n => ({ n, y: 0, done: false })).reverse();
-      while (stack.length) {
+      // Retired lines, and all that grows from them, are laid out last, so they stand together
+      // at the far right of the map, out of the way of what is still open.
+      const stack = [], later = [];
+      const put = (n, y) => (x.aside?.has(n.id) ? later.unshift({ n, y, done: false }) : stack.push({ n, y, done: false }));
+      const roots = kidsOf(null);
+      for (let i = roots.length - 1; i >= 0; i--) put(roots[i], 0);
+      while (stack.length || later.length) {
+        if (!stack.length) stack.push(later.shift());
         const top = stack[stack.length - 1];
-        const kids = childrenOf(top.n.id);
+        const kids = kidsOf(top.n.id);
         if (!top.done) {
           top.done = true;
           if (at.has(top.n.id)) { stack.pop(); continue; } // never twice, whatever the tree claims
           at.set(top.n.id, { x: -1, y: top.y });
           deep = Math.max(deep, top.y);
-          for (let i = kids.length - 1; i >= 0; i--) if (!at.has(kids[i].id)) stack.push({ n: kids[i], y: top.y + 1, done: false });
+          for (let i = kids.length - 1; i >= 0; i--) if (!at.has(kids[i].id)) put(kids[i], top.y + 1);
           continue;
         }
         stack.pop();
         const first = kids.map(k => at.get(k.id)).find(k => k && k.x >= 0 && k.y === top.y + 1);
         at.get(top.n.id).x = first ? first.x : cols++;
       }
+      const ends = []; // column -> the message at its foot
+      for (const [id, p] of at) if (!ends[p.x] || p.y > at.get(ends[p.x]).y) ends[p.x] = id;
+      if (ghost) return { at, cols, deep, ends, hid };
+      x.layKey = key;
+      return (x.lay = { at, cols, deep, ends, hid });
+    }
+
+    // the message under my pointer is lit on the map, so I can see where in the tree I am reading
+    let lit = null;
+    function light(place) {
+      lit = place;
+      for (const g of $('map').querySelectorAll('g.lit')) g.classList.remove('lit');
+      if (place) for (const g of $('map').querySelectorAll('g[data-at]')) if (g.dataset.at === place) g.classList.add('lit');
+    }
+    addEventListener('mouseover', e => {
+      const el = e.target.closest?.('[data-place]');
+      const place = el && $('spine').contains(el) ? el.dataset.place : null;
+      if (place !== lit) light(place);
+    });
+
+    // The message under my pointer on the map is lit in the thread.
+    let mapLit = null;
+    {
+      const map = $('map');
+      const under = e => {
+        const g = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('#map g[data-at]');
+        const id = g ? g.dataset.at : null;
+        if (id === mapLit) return;
+        if (mapLit) articleOf(mapLit)?.classList.remove('lit');
+        mapLit = id;
+        if (id) articleOf(id)?.classList.add('lit');
+      };
+      map.addEventListener('mousemove', under);
+      map.addEventListener('mouseleave', () => { if (mapLit) { articleOf(mapLit)?.classList.remove('lit'); mapLit = null; } });
+    }
+
+    // The find and ask boxes float: centred over the column of messages when first opened, and
+    // moved by dragging the grip along their top edge; each stays where I left it until the page reloads.
+    const floatAt = new Map(); // box id -> { x, y } of its top left, once I have moved it
+    function placeFloat(box) {
+      const at = floatAt.get(box.id), col = document.querySelector('main').getBoundingClientRect();
+      const w = box.offsetWidth;
+      const x = at ? at.x : col.left + col.width / 2 - w / 2, y = at ? at.y : 52;
+      box.style.transform = 'none';
+      box.style.left = Math.max(4, Math.min(innerWidth - w - 4, x)) + 'px';
+      box.style.top = Math.max(4, Math.min(innerHeight - 40, y)) + 'px';
+    }
+    for (const id of ['asker', 'finder']) {
+      const box = $(id), grip = el('div', 'float-grip');
+      grip.title = 'drag to move · double-click to put back';
+      box.prepend(grip);
+      grip.addEventListener('pointerdown', e => {
+        const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+        grip.setPointerCapture(e.pointerId);
+        const move = ev => { floatAt.set(id, { x: ev.clientX - dx, y: ev.clientY - dy }); placeFloat(box); };
+        const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); box.querySelector('input').focus(); };
+        grip.addEventListener('pointermove', move);
+        grip.addEventListener('pointerup', up);
+        e.preventDefault();
+      });
+      grip.addEventListener('dblclick', () => { floatAt.delete(id); placeFloat(box); });
+    }
+
+    // Dispatch (a trial, `xAsk`): Cmd+P. A request to my own assistant that is no part of the
+    // dialogue: sent to it alone, signed with my key, kept in no tree. Enter sends it and puts the
+    // box away, so I go on with what I was doing. Each request then stands as a small card at the
+    // foot of the page: working, and then its answer. An answer that offers a place is gone to by
+    // a click on the card; the cross lets a card go. What the assistant does in the room because
+    // of a request is seen there as the ordinary things.
+    let sendNote = null, asking = false;
+    // Requests and their answers are kept on this device (not in the dialogue), so they are still
+    // here after the page reloads: the ones not yet let go stand as cards, and all of the recent
+    // ones are listed under the Cmd+P box as a history.
+    const tasks = store.get('dialogue:asks', []).filter(t => t && typeof t.id === 'string'); // { id, room, ask, answer, place, t, gone, open }
+    const keepTasks = () => store.set('dialogue:asks', tasks.slice(-60));
+    const dropped = new Set(tasks.filter(t => t.gone && t.answer === undefined).map(t => t.id));
+    const myAssistants = () => others().filter(p => p.ai && (settings.vouched || []).includes(p.id));
+    const goTask = t => { if (t.place && nodes.has(t.place)) walk(t.place, { scroll: true }); };
+    // what I asked wears my mark, what came back wears the assistant's small dot
+    const taskLines = (t, into) => {
+      if (t.ask) { const row = el('div', 'task-row mine'); row.append(el('span', 'me-mark'), el('span', 'task-ask', t.ask)); into.append(row); }
+      if (t.answer !== undefined) { const row = el('div', 'task-row theirs'); row.append(el('span', 'dot ai'), el('span', 'task-answer', t.answer)); row.firstChild.style.setProperty('--c', 'var(--now)'); into.append(row); }
+    };
+    function drawTasks() {
+      const box = $('tasks'), live = tasks.filter(t => !t.gone && t.room === ROOM);
+      box.replaceChildren(...live.map(t => {
+        const card = el('div', 'task' + (t.answer === undefined ? ' working' : '') + (t.open ? ' open' : ''));
+        const body = el('div', 'task-body');
+        taskLines(t, body);
+        if (t.place) body.append(button('task-go', 'go there', e => { e.stopPropagation(); t.gone = true; keepTasks(); drawTasks(); goTask(t); }));
+        const x = button('task-x', '×', e => { e.stopPropagation(); t.gone = true; if (t.answer === undefined) dropped.add(t.id); keepTasks(); drawTasks(); });
+        x.title = 'put this away (it stays in the history under Cmd+P)';
+        card.append(body, x);
+        card.title = t.open ? 'click to close up' : 'click to read in full';
+        card.addEventListener('click', () => { t.open = !t.open; drawTasks(); }); // closed: one line each; open: all of it
+        if (t.place) { card.addEventListener('mouseenter', () => light(t.place)); card.addEventListener('mouseleave', () => light(null)); }
+        return card;
+      }));
+      box.hidden = !live.length;
+    }
+    function drawHistory() {
+      const log = $('askLog'), past = tasks.filter(t => t.room === ROOM).slice(-12).reverse();
+      const rows = past.map(t => {
+        const row = el('div', 'ask-past' + (t.place && nodes.has(t.place) ? ' goes' : ''));
+        taskLines(t, row);
+        if (t.answer === undefined) row.append(el('div', 'task-row', t.gone ? 'let go before it answered' : 'still out…'));
+        if (t.place && nodes.has(t.place)) { row.title = 'go to the place it offered'; row.addEventListener('mousedown', e => { e.preventDefault(); shutAsk(); goTask(t); }); }
+        return row;
+      });
+      log.replaceChildren(...(myAssistants().length ? [] : [el('p', '', 'No assistant of yours is here. Bring one with the line in settings; it is known as yours when it arrives by that line.')]), ...rows);
+    }
+    function openAsk() {
+      if (!settings.xAsk || editing || $('settings').open) return;
+      if (finding) shutFind();
+      asking = true;
+      $('asker').hidden = false;
+      placeFloat($('asker'));
+      $('askInput').value = '';
+      drawHistory();
+      $('askInput').focus();
+    }
+    function shutAsk() { if (!asking) return; asking = false; $('asker').hidden = true; }
+    async function sendAsk() {
+      const words = $('askInput').value.trim(), to = myAssistants();
+      if (!words || !to.length || !sendNote || !signer) return;
+      shutAsk();
+      const here = cursor ?? head;
+      for (const p of to) {
+        const n = { id: crypto.randomUUID(), parent: 'note:' + p.id, content: words, author: me, t: Date.now() };
+        if (here !== null) n.seen = [here];
+        await signNode(n, signer.key, signer.sign);
+        sendNote(n, { target: [p.id] });
+        tasks.push({ id: n.id, room: ROOM, ask: words, t: Date.now() });
+      }
+      keepTasks();
+      drawTasks();
+    }
+    const notesHeard = new Set();
+    async function hearNote(n, userId) {
+      if (!n || typeof n !== 'object' || typeof n.id !== 'string' || typeof n.content !== 'string' || n.content.length > 4000 || typeof n.author !== 'string' || notesHeard.has(n.id)) return;
+      const base = isAI(n.author) ? n.author.slice(0, -AI_SUFFIX.length) : null;
+      if (!base || !(settings.vouched || []).includes(base) || n.parent !== 'note:' + me || !wellSigned(n) || await check(n) !== 'ok') return;
+      notesHeard.add(n.id);
+      if (typeof n.revises === 'string' && dropped.has(n.revises)) return; // the answer to a request I let go
+      // (it names the request it answers; failing that, it is taken to answer the oldest still waiting)
+      let t = tasks.find(t => t.id === n.revises) || tasks.find(t => t.answer === undefined && !t.gone && t.room === ROOM);
+      if (!t || t.answer !== undefined) { t = { id: n.id, room: ROOM, ask: '', t: Date.now() }; tasks.push(t); }
+      t.answer = n.content;
+      t.place = Array.isArray(n.seen) && typeof n.seen[0] === 'string' && nodes.has(n.seen[0]) ? canon(n.seen[0]) : null;
+      keepTasks();
+      drawTasks();
+      if (asking) drawHistory();
+    }
+    $('askInput').addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); shutAsk(); }
+      else if (e.key === 'Enter') { e.preventDefault(); sendAsk(); }
+    });
+    window.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'p' && settings.xAsk) { e.preventDefault(); asking ? shutAsk() : openAsk(); }
+    }, true);
+
+    // Escape puts the dispatch box or the find box away wherever the focus is; with neither open, it closes up a card that is open.
+    window.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (asking || finding) { e.preventDefault(); e.stopPropagation(); if (asking) shutAsk(); if (finding) shutFind(); return; }
+      const open = tasks.filter(t => t.open && !t.gone && t.room === ROOM);
+      if (open.length && !editing && !slot && !$('settings').open) { e.preventDefault(); open.forEach(t => { t.open = false; }); drawTasks(); }
+    }, true);
+
+    // Find (a trial, `xFind`): Cmd+L, or Cmd+K. Type, and the branches and messages that hold those
+    // words are listed, branches by their opening line; on the map everything else dims and
+    // what matches stays lit, retired branches opened out so they can be seen. Up and down
+    // choose, Enter goes there, Escape puts it away.
+    let finding = false, found = [], foundAt = 0, findNew = false; // (findNew: nothing matches, so Enter would begin a branch)
+    const firstLine = id => shown(id).content.split('\n').map(l => l.trim()).find(l => l && !/^>\s?\S/.test(l)) || shown(id).content.replace(/\s+/g, ' ');
+    function litFound() {
+      const svgEl = $('map').querySelector('svg');
+      if (!svgEl) return;
+      const q = finding && $('findInput').value.trim();
+      svgEl.classList.toggle('searching', !!q);
+      const ids = new Set(q ? found.map(f => f.id) : []), here = q && found[foundAt] ? found[foundAt].id : null;
+      for (const g of svgEl.querySelectorAll('g[data-at]')) { g.classList.toggle('found', ids.has(g.dataset.at)); g.classList.toggle('found-here', g.dataset.at === here); }
+    }
+    function runFind() {
+      const words = $('findInput').value.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+      const x = index(), list = $('findList');
+      found = [];
+      if (words.length && x.lines) {
+        for (const [, line] of x.lines) for (const n of line) {
+          // A match is all the words I typed, each beginning a word (a word of one or two letters must
+          // be the whole word), and all in one sentence: words scattered through a long message do not count.
+          const text = shown(n.id).content.toLowerCase();
+          const hit = text.split(/[.!?\n]+/).find(sen => { const toks = sen.split(/[^\p{L}\p{N}']+/u).filter(Boolean); return words.every(w => toks.some(t => (w.length <= 2 ? t === w : t.startsWith(w)))); });
+          if (hit === undefined) continue;
+          const start = x.startOf(n.id), opens = start === n.id;
+          const title = firstLine(n.id).toLowerCase();
+          found.push({ id: n.id, hit: hit.trim(), start, opens, score: (opens ? 2 : 0) + (words.every(w => title.includes(w)) ? 1 : 0), t: shown(n.id).t });
+        }
+        found.sort((a, b) => b.score - a.score || b.t - a.t);
+        found = found.slice(0, 40);
+      }
+      foundAt = 0;
+      const esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+      // (one pass over the plain text, so a word I typed is never found inside the marking itself)
+      const lit = words.length ? new RegExp('(^|[^\\p{L}\\p{N}\'])(' + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (w.length <= 2 ? '(?![\\p{L}\\p{N}\'])' : '')).join('|') + ')', 'giu') : null;
+      const mark = t => { if (!lit) return esc(t); let out = '', last = 0; for (const m of t.matchAll(lit)) { const from = m.index + m[1].length; out += esc(t.slice(last, from)) + '<mark>' + esc(m[2]) + '</mark>'; last = from + m[2].length; } return out + esc(t.slice(last)); };
+      // Nothing holds those words: Enter begins a branch with them instead (as nvALT makes a note of a search that finds none).
+      const wasNew = findNew;
+      findNew = !!(words.length && !found.length && newBranchFrom() !== null);
+      if (findNew !== wasNew) render(); // the map shows, dotted, the branch that Enter would begin
+      if (findNew) {
+        const row = button('find-row sel', '', beginFound);
+        row.append(el('span', 'where', 'nothing found · Enter begins a new branch with these words, beside the one you are in'), el('span', 'what', $('findInput').value.trim()));
+        list.replaceChildren(row);
+        litFound();
+        return;
+      }
+      list.replaceChildren(...found.map((f, i) => {
+        const row = button('find-row' + (i === 0 ? ' sel' : ''), '', () => goFound(i));
+        const text = shown(f.id).content.replace(/\s+/g, ' ');
+        const at = Math.max(0, text.toLowerCase().indexOf(f.hit.replace(/\s+/g, ' ')) - 12);
+        const where = el('span', 'where', (isRetired(f.id) ? 'retired · ' : '') + (f.opens ? 'a branch begins here' : 'in: ' + firstLine(f.start).slice(0, 70)));
+        const what = el('span', 'what');
+        what.innerHTML = mark((at > 0 ? '…' : '') + text.slice(at, at + 160));
+        row.append(where, what);
+        if (settings.xAuthor) row.style.setProperty('--a', authorColour(shown(f.id).author));
+        return row;
+      }));
+      litFound();
+    }
+    function moveFound(d) {
+      if (!found.length) return;
+      foundAt = (foundAt + d + found.length) % found.length;
+      [...$('findList').children].forEach((r, i) => r.classList.toggle('sel', i === foundAt));
+      $('findList').children[foundAt]?.scrollIntoView({ block: 'nearest' });
+      litFound();
+    }
+    function goFound(i) {
+      const f = found[i];
+      shutFind();
+      if (f && nodes.has(f.id)) walk(f.id, { scroll: true });
+    }
+    // Where a branch begun from the find box leaves from: the fork the branch I am reading left from,
+    // so the new one stands beside it; with no fork above, the message I am reading.
+    function newBranchFrom() {
+      const at = cursor ?? head;
+      if (at === null || !settings.xRoom) return null;
+      const path = lineage(head);
+      let i = path.findIndex(n => n.id === at);
+      if (i < 0) return at;
+      while (i > 0 && childrenOf(upOf(path[i].id)).length < 2) i--;
+      return i > 0 ? upOf(path[i].id) : at;
+    }
+    function beginFound() {
+      const words = $('findInput').value.trim(), from = newBranchFrom();
+      shutFind();
+      if (!words || from === null || !nodes.has(from)) return;
+      const node = append(from, words, me, { fork: true, seen: [] });
+      walk(node.id, { scroll: true });
+      $('replyInput').focus();
+    }
+    function openFind() {
+      if (!settings.xFind || editing || $('settings').open) return;
+      finding = true;
+      $('finder').hidden = false;
+      placeFloat($('finder'));
+      $('findInput').value = '';
+      $('findList').replaceChildren();
+      found = [];
+      render(); // (the map opens out its retired branches while I look)
+      $('findInput').focus();
+    }
+    function shutFind() {
+      if (!finding) return;
+      finding = false;
+      findNew = false;
+      $('finder').hidden = true;
+      found = [];
+      render();
+    }
+    $('findInput').addEventListener('input', runFind);
+    $('findInput').addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); shutFind(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); moveFound(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); moveFound(-1); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (found.length) goFound(foundAt); else if ($('findInput').value.trim()) beginFound(); }
+    });
+    $('findInput').addEventListener('blur', () => setTimeout(() => { if (finding && document.activeElement !== $('findInput')) shutFind(); }, 150));
+    window.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'l' || e.key === 'k') && settings.xFind) { e.preventDefault(); finding ? shutFind() : openFind(); }
+    }, true);
+
+    // The branch header (a trial, `xHead`). The branch I am reading began at the first message
+    // after the last fork above; once that message has scrolled off the top, its opening words
+    // are pinned there, so I know which branch this is without looking at the map.
+    let headFrame = 0;
+    function pinBranch() {
+      const pin = $('branchHead');
+      const hide = () => { pin.hidden = true; };
+      if (!settings.xHead || !settings.xRoom || head === null) return hide();
+      const edge = 46; // just under the bar at the top of the page
+      const arts = [...document.querySelectorAll('#spine > article.node')];
+      const topmost = arts.find(a => a.getBoundingClientRect().bottom > edge + 28); // the message at the top of what I see
+      if (!topmost) return hide();
+      const path = lineage(head);
+      let i = path.findIndex(n => n.id === topmost.dataset.place);
+      if (i < 0) return hide();
+      while (i > 0 && childrenOf(upOf(path[i].id)).length < 2) i--;
+      const first = path[i], el0 = articleOf(first.id);
+      if (i === 0 || !el0 || el0.getBoundingClientRect().top > edge - 4) return hide(); // the first thread needs no telling; nor one whose opening is in view
+      // its first line of its own words (a quote it opens with is passed over)
+      const says = shown(first.id).content.split('\n').map(l => l.trim()).find(l => l && !/^>\s?\S/.test(l)) || shown(first.id).content.replace(/\s+/g, ' ');
+      pin.replaceChildren(el('span', '', says.length > 140 ? says.slice(0, 140) + '…' : says));
+      pin.title = 'where this branch begins · go there';
+      pin.dataset.place = first.id;
+      if (settings.xAuthor) pin.style.setProperty('--a', authorColour(shown(first.id).author)); else pin.style.removeProperty('--a');
+      pin.hidden = false;
+    }
+    $('branchHead').addEventListener('click', () => { const id = $('branchHead').dataset.place; if (id && nodes.has(id)) look(id); });
+    addEventListener('scroll', () => { cancelAnimationFrame(headFrame); headFrame = requestAnimationFrame(pinBranch); }, { passive: true });
+
+    function drawMap(peers, path) {
+      const map = $('map');
+      if (nodes.size < 2 || !settings.xMap) { map.hidden = true; map.replaceChildren(); return; }
+      // (a branch not yet begun is shown too: one I am drafting beside a message, or one the find box is about to begin)
+      const ghostUnder = slot && nodes.has(slot.from) ? upOf(slot.from) : finding && findNew ? newBranchFrom() : null;
+      const { at, cols, deep, hid: leftOut } = layoutOf(ghostUnder !== null ? { under: ghostUnder } : null);
       const dy = Math.max(5, Math.min(17, (innerHeight - 190) / Math.max(1, deep)));
-      const dx = Math.max(3, Math.min(17, 184 / Math.max(1, cols)));
+      let dx = 17;
+      // A column that holds a retired line is drawn narrow and faint.
+      const tops = [];
+      for (const [id, p] of at) if (id !== GHOST && (!tops[p.x] || p.y < at.get(tops[p.x]).y)) tops[p.x] = id;
+      // Retired columns are folded onto one another at the right edge, so together they take
+      // the room of one thin column. While I stand in a retired branch they are all opened out.
+      const gone = tops.map(id => isGone(id)), left = [];
+      const here = slot ? null : cursor ?? head, myCol = here !== null && at.has(canon(here)) ? at.get(canon(here)).x : -1;
+      const inside = finding || (here !== null && isGone(here)), folded = i => !!gone[i] && !inside;
+      let unfolded = 0;
+      for (let i = 0; i < cols; i++) if (!folded(i)) unfolded++;
+      // Bars (a trial, `xBars`): a message is a short bar, and one that has been rewritten is
+      // as many bars side by side as it has versions, its column made wider to hold them.
+      const BW = 2.4, BG = 1.4, need = []; // (upright: thin and tall, so a version costs little width)
+      // The version being read stands on the thread's own line; older ones to its left, newer to its right.
+      const spread = id => { const vs = versionsOf(id), now = vs.indexOf(shown(id)), count = Math.min(vs.length, 5), first = Math.max(0, Math.min(now - 2, vs.length - count)); return { vs, now, count, first, before: now - first, after: count - 1 - (now - first) }; };
+      const needL = [], needR = [];
+      if (settings.xBars) for (const [id, p] of at) if (id !== GHOST) { const sp = spread(id); needL[p.x] = Math.max(needL[p.x] || 0, sp.before); needR[p.x] = Math.max(needR[p.x] || 0, sp.after); }
+      const extra = i => (settings.xBars ? ((needL[i] || 0) + (needR[i] || 0)) * (BW + BG) : 0);
+      let spare = 184;
+      for (let i = 0; i < cols; i++) if (!folded(i)) spare -= extra(i);
+      const anyFolded = gone.some((g, i) => g && folded(i));
+      dx = Math.max(3, Math.min(17, Math.max(40, spare) / Math.max(1, unfolded + (anyFolded ? 1 : 0))));
+      let run = 0;
+      for (let i = 0; i < cols; i++) if (!folded(i)) { left[i] = run + (settings.xBars ? (needL[i] || 0) * (BW + BG) : 0); run += dx + extra(i); }
+      const edge = run; // the fold stands one full column to the right of the last open branch, spaced as the open ones are
+      for (let i = 0; i < cols; i++) if (left[i] === undefined) left[i] = edge;
+      const wide = Math.max(run - dx, gone.some((g, i) => folded(i)) ? edge : 0) + (settings.xBars ? BW : 0);
       const tight = Math.max(0.55, Math.min(1, Math.min(dx, dy) / 7)); // marks shrink as the tree grows crowded
-      const X = p => 8 + p.x * dx, Y = p => 8 + p.y * dy;
+      const X0 = p => 8 + (left[Math.floor(p.x)] ?? p.x * dx) + (p.x % 1) * dx, Y0 = p => 8 + p.y * dy;
+      const W = Math.max(16 + wide, 40), H = 16 + deep * dy;
+      const X = X0, Y = Y0;
+      const room = () => Math.min(dx, dy); // the space a message has about it
       const on = new Set(path.map(n => n.id));
-      const g = svg('svg', { width: 16 + (cols - 1) * dx, height: 16 + deep * dy });
+      const selOnMap = new Set(picked());
+      const g = svg('svg', { width: W, height: H }, settings.xAuthor ? 'by-author' : '');
       const edges = svg('g'), points = svg('g');
+      const mineAt = slot ? null : cursor ?? head;
+      const foldedOnMap = foldedIn([...at.keys()].filter(id => id !== GHOST).map(id => ({ id })));
       const standing = new Map(); // place -> people there
       for (const p of peers) {
-        const spot = p.head && nodes.has(p.head) ? canon(p.head) : null;
+        const spot = spotOf(p);
         if (spot) standing.set(spot, [...(standing.get(spot) || []), p]);
       }
       for (const [id, p] of at) {
+        if (id === GHOST) continue;
         const n = nodes.get(id);
-        const up = n.parent ? at.get(canon(n.parent)) : null;
+        let above = upOf(id);
+        for (let k = 0; above && leftOut.has(above) && k < 64; k++) above = upOf(above); // (past any message folded away)
+        const up = above ? at.get(above) : null;
         if (up) {
           const mid = Y(up) + dy / 2;
-          edges[on.has(id) ? 'append' : 'prepend'](svg('path', { d: `M${X(up)},${Y(up)} C${X(up)},${mid} ${X(p)},${mid} ${X(p)},${Y(p)}` }, 'edge' + (on.has(id) ? ' on' : '')));
+          edges[on.has(id) ? 'append' : 'prepend'](svg('path', { d: `M${X(up)},${Y(up)} C${X(up)},${mid} ${X(p)},${mid} ${X(p)},${Y(p)}` }, 'edge' + (on.has(id) ? ' on' : '') + (id !== GHOST && isGone(id) ? ' gone' : '')));
         }
-        const one = svg('g');
-        const cls = 'pt' + (on.has(id) ? ' on' : '') + (id === head ? ' here' : '') + (unread.has(id) ? ' new' : '');
-        const r = (id === head ? 3.6 : 2.6) * (id === head ? Math.max(tight, 0.8) : tight);
-        // a message an AI wrote is a diamond, as an assistant's mark is
+        const one = svg('g', {}, (id !== GHOST && isGone(id) ? 'gone' : '') + (selOnMap.has(id) ? ' picked' : ''));
+        one.dataset.at = id;
+        if (foldedOnMap.has(id)) one.classList.add('folded'); // gathered into the version being read of an earlier message
+        const halo = svg('circle', { cx: X(p), cy: Y(p), r: 6.5 }, 'halo');
+        one.append(halo);
+        const by = settings.xAuthor ? authorColour(shown(id).author) : null;
+        const cls = 'pt' + (on.has(id) ? ' on' : '') + (id === mineAt ? ' here' : '') + (unread.has(id) ? ' new' : '');
+        const snug = Math.max(0.55, Math.min(1, room(p) / 7));
+        // (with authors in colour, being on my path is told by weight, not by fill)
+        const r = (id === mineAt ? 3.6 : 2.6) * (id === mineAt ? Math.max(snug, 0.8) : snug) * (by && !on.has(id) ? 0.8 : 1);
+        const vs = versionsOf(id);
+        const marks = [];
+        let cx = X(p); // where the version I am reading is drawn
+        if (settings.xBars) {
+          // one bar for each version, the one I am reading on the thread's line at full strength, older to its left, newer to its right.
+          // (an assistant's are rounded, a person's square)
+          const { now: nowAt, count, first } = spread(id);
+          const h = Math.max(2.5, Math.min(id === mineAt ? 11 : 9, dy - 2.5)), w = id === mineAt ? BW + 0.8 : BW;
+          for (let k = 0; k < count; k++) {
+            const v = vs[first + k], cur = first + k === nowAt, x = X(p) + (first + k - nowAt) * (BW + BG);
+            const bw = isAI(v.author) ? w * 0.42 : w; // an assistant's bar is a thin one
+            const bar = svg('rect', { x: x - bw / 2, y: Y(p) - h / 2, width: bw, height: h, rx: 0.4 }, cur ? cls + ' bar' : 'pt bar other' + (on.has(id) ? ' on' : ''));
+            if (settings.xAuthor) bar.style.setProperty('--a', authorColour(v.author));
+            if (cur) { cx = x; one.append(bar); continue; }
+            const t = svg('title');
+            t.textContent = `version ${first + k + 1} of ${vs.length} · read this one`;
+            bar.append(t);
+            bar.classList.add('pick');
+            bar.addEventListener('click', e => { e.stopPropagation(); if (!on.has(id)) walk(id, { scroll: true }); choose(id, v.id); });
+            marks.push(bar);
+          }
+        } else {
+        // a message an AI wrote is a smaller point
         one.append(isAI(shown(id).author)
-          ? svg('rect', { x: X(p) - r, y: Y(p) - r, width: 2 * r, height: 2 * r, transform: `rotate(45 ${X(p)} ${Y(p)})` }, cls)
+          ? svg('circle', { cx: X(p), cy: Y(p), r: r * 0.65 }, cls)
           : svg('circle', { cx: X(p), cy: Y(p), r }, cls));
+        if (by) one.lastChild.style.setProperty('--a', by);
+        }
+        // A revised message: a tick for each of its versions, the one I am reading filled in.
+        if (!settings.xBars && vs.length > 1 && dx >= 8) {
+          const now = vs.indexOf(shown(id)), count = Math.min(vs.length, 5), first = Math.max(0, Math.min(now - 2, vs.length - count));
+          for (let k = 0; k < count; k++) {
+            one.append(svg('rect', { x: X(p) - 6.2 - (count - 1 - k) * 2.6, y: Y(p) - 1.6, width: 1.5, height: 3.2 }, 'ver' + (first + k === now ? ' now' : '')));
+          }
+        }
+        halo.setAttribute('cx', cx);
         (standing.get(id) || []).forEach((who, i) => {
           const R = 5.6 + i * 2.2;
           const ring = who.ai
-            ? svg('rect', { x: X(p) - R * 0.8, y: Y(p) - R * 0.8, width: 1.6 * R, height: 1.6 * R, transform: `rotate(45 ${X(p)} ${Y(p)})` }, 'who')
-            : svg('circle', { cx: X(p), cy: Y(p), r: R }, 'who');
+            ? svg('circle', { cx: cx - 4.2 - i * 4 - (settings.xBars ? spread(id).before * (BW + BG) : 0), cy: Y(p), r: 1.7 }, 'who ai') // an assistant standing here: a small dot to the left of the message (and of its older versions)
+            : svg('circle', { cx, cy: Y(p), r: R }, 'who');
           ring.style.setProperty('--c', colourOf(who));
           one.append(ring);
         });
-        const hit = svg('circle', { cx: X(p), cy: Y(p), r: Math.max(1.6, Math.min(6, Math.min(dx, dy) / 2 + 0.5)) }, 'hit');
+        const hit = svg('circle', { cx, cy: Y(p), r: Math.max(1.2, Math.min(6, room(p) / 2 + 0.5)) }, 'hit');
         const title = svg('title');
         const says = shown(id).content.replace(/\s+/g, ' ');
         title.textContent = (unread.has(id) ? 'new · ' : '') + (says.length > 90 ? says.slice(0, 90) + '…' : says) + ((standing.get(id) || []).length ? ' · someone is here' : '');
         hit.append(title);
-        hit.addEventListener('click', () => walk(id, { scroll: true }));
-        one.append(hit);
+        hit.addEventListener('click', e => (e.shiftKey && settings.xSelect && on.has(id) && !slot ? pick(id) : walk(id, { scroll: true })));
+        one.append(hit, ...marks); // (version marks lie over the hit area, so they can be clicked)
         points.append(one);
       }
-      for (const [id, p] of at) for (const c of nodes.get(id).also || []) {
-        const to = nodes.has(c) ? at.get(canon(c)) : null;
-        if (to) edges.append(svg('path', { d: `M${X(p)},${Y(p)} Q${(X(p) + X(to)) / 2},${Math.min(Y(p), Y(to)) - 4} ${X(to)},${Y(to)}` }, 'edge cite'));
+      // A line I am about to begin: not yet in the tree, so drawn dotted, out to the right of
+      // the lines already leaving from that point. It becomes real when I send.
+      const ghost = at.get(GHOST) || null;
+      if (ghost) {
+        const above = ghostUnder, up = above ? at.get(above) : null;
+        if (up) {
+          const mid = Y(up) + dy / 2;
+          edges.append(svg('path', { d: `M${X(up)},${Y(up)} C${X(up)},${mid} ${X(ghost)},${mid} ${X(ghost)},${Y(ghost)}` }, 'edge ghost'));
+        }
+        points.append(svg('circle', { cx: X(ghost), cy: Y(ghost), r: 3.2 }, 'pt ghost'));
       }
       g.append(edges, points);
       map.replaceChildren(g);
       map.hidden = false;
+      light(lit);
       // a tree too large to fit is scrolled so that where I stand is in view
-      const mine = head !== null ? at.get(head) : null;
+      const mine = ghost || (mineAt !== null ? at.get(mineAt) : null);
       if (mine) { map.scrollLeft = X(mine) - map.clientWidth / 2; map.scrollTop = Y(mine) - map.clientHeight / 2; }
     }
 
@@ -1882,14 +2988,68 @@
       document.body.classList.toggle('fresh', HOME && !nodes.size);
       const refocus = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;
       if (editing && !nodes.has(editing)) editing = null;
+      // (where my thread ends in a message gathered into another, I am reading the one that gathered it)
+      if (cursor === null && head !== null && !slot) { const p = lineage(head); if (p.length && p[p.length - 1].id !== head) cursor = p[p.length - 1].id; }
       syncAddress();
       syncAsk();
       const peers = others();
-      const path = lineage(head);
+      // In a room the line may have grown since I last looked: I stay at its end.
+      if (head !== null && nodes.has(head) && tailOf(head) !== head) {
+        const nearEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 200;
+        head = tailOf(head);
+        persist();
+        publishPresence();
+        if (nearEnd) requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
+      }
+      if (slot && (!settings.xNav || !nodes.has(slot.from))) slot = null;
+      const path = lineage(slot ? upOf(slot.from) : head);
+      if (!slot && cursor !== null && (!settings.xNav || cursor === head || !path.some(n => n.id === cursor))) { cursor = null; publishPresence(); }
+      const at = slot ? null : cursor ?? head;
+      // The empty place: the message I stepped away from is shown faded beside where I write.
+      document.body.classList.toggle('slotting', !!slot);
+      const comp = document.querySelector('.composer');
+      comp.querySelectorAll('.nav-side').forEach(b => b.remove());
+      if (slot) {
+        const b = button('nav-side aim ' + (slot.side === 'right' ? 'left' : 'right'), '', shutSlot);
+        const says = shown(slot.from).content;
+        b.append(el('span', 'nav-text', says.length > 400 ? says.slice(0, 400) + '…' : says));
+        b.title = 'back to this message';
+        comp.append(b);
+      }
+      // The fork I am at: the nearest message at or above the one I am reading that has other
+      // lines beside it. Those are shown faded to its left and right, and the arrows go between them.
+      const wide = settings.xNav && innerWidth >= 900;
+      const sel = new Set(picked());
+      const carried = new Set();
+      if (carrying) {
+        const x = index(), list = x.lines?.get(x.lineOf.get(carrying.first)) || [];
+        const i = list.findIndex(n => n.id === carrying.first), j = list.findIndex(n => n.id === carrying.last);
+        if (i >= 0 && j >= i) for (const n of list.slice(i, j + 1)) carried.add(n.id); else carrying = null;
+      }
+      // The message Shift with the arrows would act on: the nearest revised one at or above where I read.
+      let versionAim = null;
+      if (shiftHeld && head !== null) {
+        const up = lineage(head);
+        for (let i = up.findIndex(n => n.id === (cursor ?? head)); i >= 0; i--) if (versionsOf(up[i].id).length > 1) { versionAim = up[i].id; break; }
+      }
+      // The messages beside the one I am reading, if it has any: the arrows go between those,
+      // one to the next, and do nothing where there are none.
+      beside = { left: null, right: null };
+      if (settings.xNav && at !== null && nodes.size > 1) {
+        const lay = layoutOf();
+        const sibs = childrenOf(upOf(at)).filter(n => n.id === at || !index().aside?.has(n.id)), mineAt = sibs.findIndex(n => n.id === at);
+        for (const [side, d] of [['left', -1], ['right', 1]]) {
+          const sib = mineAt < 0 ? null : sibs[mineAt + d];
+          if (sib && lay.at.has(sib.id)) beside[side] = { end: lay.ends[lay.at.get(sib.id).x], to: sib.id, first: sib.id, where: at };
+        }
+      }
       const peerPaths = peers.map(p => ({ p, ids: new Set(lineage(p.head).map(n => n.id)) }));
       path.forEach(n => unread.delete(n.id));
       [...unread].forEach(id => { if (!nodes.has(id)) unread.delete(id); });
       drawMap(peers, path);
+      requestAnimationFrame(pinBranch);
+      drawTasks();
+      if (finding) litFound();
       requestAnimationFrame(placeCursors); // the messages may have moved under them
 
       // The room: who else is here, and a way to step to where they stand.
@@ -1920,72 +3080,62 @@
         people.append(b);
       });
 
-      // Which messages are answered from elsewhere: cited place -> the replies that cite it.
-      const citedBy = new Map();
-      for (const n of nodes.values()) for (const id of n.also || []) {
-        if (!nodes.has(id) || n.revises) continue;
-        const to = canon(id);
-        citedBy.set(to, [...(citedBy.get(to) || []), n.id]);
-      }
-      const on = new Set(path.map(n => n.id));
-      // What my next reply answers as well, shown above where I write.
-      [...alsoTo].forEach(id => { if (!nodes.has(id) || !settings.xAlso) alsoTo.delete(id); });
-      const alsoRow = $('alsoRow');
-      alsoRow.replaceChildren();
-      alsoRow.hidden = !alsoTo.size;
-      alsoTo.forEach(id => {
-        const s = shown(id).content.replace(/\s+/g, ' ');
-        const chip = button('also-chip', '', () => { alsoTo.delete(id); render(); });
-        chip.append(el('span', 'cite-what', 'also answering'), el('span', 'cite-text', s.length > 60 ? s.slice(0, 60) + '…' : s), el('span', 'also-x', '×'));
-        chip.title = 'click to answer only where you stand';
-        alsoRow.append(chip);
-      });
 
       // The spine: root → head.
       const spine = $('spine');
       spine.replaceChildren();
       path.forEach((node, idx) => {
         const isHead = idx === path.length - 1;
-        const siblings = childrenOf(node.parent);
+        const siblings = childrenOf(upOf(node.id));
         const sibIndex = siblings.findIndex(s => s.id === node.id);
-        const here = peers.filter(p => p.head && canon(p.head) === node.id);
+        const here = peers.filter(p => spotOf(p) === node.id);
+        const isCur = node.id === at;
 
-        const article = el('article', 'node');
+        const article = el('article', 'node' + (settings.xNav && isCur && !isHead ? ' cur' : '') + (sel.has(node.id) ? ' picked' : '') + (carrying && carried.has(node.id) ? ' carried' : ''));
         article.dataset.place = node.id;
-        if (here.length || isHead) article.append(marks(here, '', isHead));
+        if (here.length || isCur) article.append(marks(here, '', isCur));
 
         if (editing === node.id) {
           const bar = el('div', 'node-controls editing');
-          const branchBtn = button('link-btn', 'fork', () => saveEdit('branch'));
-          branchBtn.title = 'a new message beside this one; the replies below stay with the original';
-          const rewriteBtn = button('link-btn', 'revise', () => saveEdit('rewrite'));
-          rewriteBtn.title = 'a new version of this message; the replies below are kept';
-          bar.append(button('link-btn', 'cancel', endEdit), branchBtn, rewriteBtn);
+          const save = button('link-btn', editMode === 'branch' ? 'fork' : 'revise', saveEdit);
+          save.title = editMode === 'branch'
+            ? 'save as a new message beside this one; the replies below stay with the original'
+            : 'save as a new version of this message; the replies below are kept';
+          bar.append(button('link-btn', 'cancel', endEdit), save);
           article.append(editor, bar);
           spine.append(article);
           return;
         }
 
+        // Words this message took from another, above it; a click goes to where they were said.
+        const quote = nodes.get(node.id).quote;
+        if (quote) {
+          const q = button('quote-line', quote.text, () => { if (nodes.has(quote.id)) toSource(quote.id); });
+          q.title = nodes.has(quote.id) ? 'go to where this was said' : '';
+          article.append(q);
+        }
         article.append(textOf(node.id));
-        // What this message answers besides its parent, and what answers it from another branch.
-        const cites = (nodes.get(node.id).also || []).filter(id => nodes.has(id)).map(canon);
-        const brief = id => { const s = shown(id).content.replace(/\s+/g, ' '); return s.length > 70 ? s.slice(0, 70) + '…' : s; };
-        cites.forEach(id => {
-          const b = button('cite-line', '', () => walk(id, { scroll: true }));
-          b.append(el('span', 'cite-what', 'also answering'), el('span', 'cite-text', brief(id)));
-          article.append(b);
-        });
-        (citedBy.get(node.id) || []).filter(id => !on.has(id)).forEach(id => {
-          const b = button('cite-line', '', () => walk(id, { scroll: true }));
-          b.append(el('span', 'cite-what', '↪ answered from another branch'), el('span', 'cite-text', brief(id)));
-          article.append(b);
-        });
 
         const controls = el('div', 'node-controls');
         if (isAI(shown(node.id).author)) { // who wrote it, where it matters: an AI's message carries the diamond
           const sign = el('span', 'ai-sign');
           sign.title = 'written by an AI';
           controls.append(sign);
+        }
+        if (isAI(shown(node.id).author)) { // an assistant nobody has vouched for says so; if it says it is mine, I can vouch
+          const base = shown(node.id).author.slice(0, -AI_SUFFIX.length);
+          if (!index().vouched?.get(base)?.size) {
+            const mark = el('span', 'unsigned', 'unvouched');
+            mark.title = 'an assistant no person has vouched for (vouching is in settings, under "Bring an assistant")';
+            controls.append(mark);
+          }
+        }
+        const proven = proof.get(shown(node.id).id);
+        if (proven === 'none' || proven === 'bad') {
+          const mark = el('span', 'unsigned' + (proven === 'bad' ? ' bad' : ''), proven === 'bad' ? 'signature does not hold' : 'unsigned');
+          mark.title = proven === 'bad' ? 'this message carries a signature that does not match its words or its author; it may not be from who it says'
+            : 'not signed: who wrote this cannot be checked (it may be from before signing, or from a page without it)';
+          controls.append(mark);
         }
         const versions = versionsOf(node.id);
         if (versions.length > 1) {
@@ -1997,9 +3147,17 @@
           const newer = button('link-btn', '›', () => choose(node.id, versions[(vi + 1) % versions.length].id));
           newer.setAttribute('aria-label', 'Next version');
           flip.append(older, el('span', '', `= ${vi + 1} / ${versions.length}`), newer);
+          // Whose hands this version has passed through, first to last.
+          const hands = involved(shown(node.id));
+          if (hands.length > 1) {
+            const row = el('span', 'hands');
+            hands.forEach(a => { const base = isAI(a) ? a.slice(0, -AI_SUFFIX.length) : a; row.append(dot({ id: base, ai: isAI(a), of: base })); });
+            row.title = `${hands.length} people have had a hand in this version`;
+            flip.append(row);
+          }
           controls.append(flip);
         }
-        if (siblings.length > 1) {
+        if (siblings.length > 1 && !wide) {
           const switcher = el('span', 'sibling-switcher');
           // Hollow dots: people who went a different way at this point.
           gather(peerPaths.filter(x => siblings.some(sib => sib.id !== node.id && x.ids.has(sib.id))).map(x => x.p))
@@ -2025,104 +3183,107 @@
             controls.append(shape);
           }
         }
-        controls.append(button('link-btn', 'change', () => startEdit(node.id)));
+        const fork = button('link-btn', 'fork', () => startEdit(node.id, 'branch'));
+        fork.title = 'write this differently, beside the original; the conversation goes on from your version';
+        const revise = button('link-btn', 'revise', () => startEdit(node.id, 'rewrite'));
+        revise.title = 'write a new version in this place; the replies below are kept';
+        controls.append(fork, revise);
         // The address of this message itself, as against "copy invite link", which is where I stand.
         const share = button('link-btn', 'link', async () => {
-          const address = location.origin + BASE + encodeURIComponent(ROOM) + '/' + node.id;
+          const address = location.origin + withReading(BASE + encodeURIComponent(ROOM) + '/' + node.id, node.id);
           try { await navigator.clipboard.writeText(address); share.textContent = 'copied'; }
           catch { window.prompt('Link to this message:', address); }
           setTimeout(() => { share.textContent = 'link'; }, 1400);
         });
         share.title = 'copy a link to this message';
         controls.append(share);
-        if (!isHead) {
-          // Where the conversation divides, say so: the control shows how many replies wait here.
-          const n = childrenOf(node.id).length;
-          const back = button('link-btn', n > 1 ? `${n} replies` : 'return', () => stepBack(node.id, path[idx + 1].id));
-          back.title = n > 1 ? 'see every reply to this message, or write another'
-            : 'return to this message; what follows stays below, as its reply';
+        // Where the conversation divides, say so: the control shows how many replies wait here.
+        const n = childrenOf(node.id).length;
+        if (!isHead && n > 1 && !settings.xRoom) {
+          const back = button('link-btn', `${n} replies`, () => stepBack(node.id, path[idx + 1].id));
+          back.title = 'see every reply to this message, or write another';
           controls.append(back);
         }
 
+        if (settings.xAuthor) { // whose it is: a thin rule in their colour down its left edge
+          const rule = el('span', 'by-rule' + (isAI(shown(node.id).author) ? ' ai' : ''));
+          rule.title = isAI(shown(node.id).author) ? 'written by an assistant' : (shown(node.id).author === me ? 'written by you' : 'written by a person');
+          rule.style.setProperty('--a', authorColour(shown(node.id).author));
+          { // under the pointer: the writer's id (a digest of their public key) read down the edge, and whether the signature holds
+            const v = shown(node.id), base = isAI(v.author) ? v.author.slice(0, -AI_SUFFIX.length) : v.author, ok = proof.get(v.id);
+            rule.append(el('span', 'by-key', base + (ok === 'ok' ? ' · signed' : ok === 'bad' ? ' · SIGNATURE DOES NOT HOLD' : ok === 'none' ? ' · unsigned' : '')));
+          }
+          article.append(rule);
+        }
         if (controls.childNodes.length) article.append(controls);
+        // Where a run of messages was taken out and placed elsewhere: a dotted line, and the way to it.
+        for (const first of index().cuts?.get(node.id) || []) {
+          if (path[idx + 1]?.id === first) continue; // I am reading the moved run itself, which leaves from here
+          const b = button('excised', '', () => walk(tailOf(first), { scroll: true }));
+          b.title = 'messages that were here have been moved · go to them';
+          b.dataset.place = first;
+          article.append(b);
+        }
+        // Beside every message of my line that has others beside it, the next one on each side,
+        // faded. The two the arrows would cross to from where I am reading are a little clearer.
+        // While Shift is held, what stands beside a message is not its neighbours but its own
+        // other versions: the one before to the left, the one after to the right.
+        if (wide && shiftHeld) {
+          const list = versionsOf(node.id), vi = list.indexOf(shown(node.id));
+          for (const cls of ['left', 'right']) {
+            const v = list[vi + (cls === 'left' ? -1 : 1)];
+            if (!v) continue;
+            const b = button('nav-side ver ' + cls + (node.id === versionAim ? ' aim' : ''), '', () => choose(node.id, v.id));
+            b.append(el('span', 'nav-more', `version ${list.indexOf(v) + 1} of ${list.length}`));
+            b.append(el('span', 'nav-text', v.content.length > 400 ? v.content.slice(0, 400) + '…' : v.content));
+            b.title = 'another version of this message' + (cls === 'left' ? ' · shift ←' : ' · shift →');
+            article.append(b);
+          }
+        } else if (wide) for (const cls of ['left', 'right']) {
+          const aim = beside[cls] && beside[cls].where === node.id ? beside[cls] : null;
+          const open = siblings.filter(n => n.id === node.id || !index().aside?.has(n.id));
+          const sib = open.length > 1 ? open[open.findIndex(n => n.id === node.id) + (cls === 'left' ? -1 : 1)] : null;
+          const lay = layoutOf();
+          const t = aim && (!sib || aim.first === sib.id) ? aim
+            : sib && lay.at.has(sib.id) ? { end: lay.ends[lay.at.get(sib.id).x], to: sib.id, first: sib.id } : null;
+          if (!t) continue;
+          const b = button('nav-side ' + cls + (t === aim ? ' aim' : ''), '', () => cross(t, node.id, t.first));
+          b.dataset.place = t.first;
+          const down = gather(peerPaths.filter(x => x.ids.has(t.first)).map(x => x.p));
+          if (down.length) { const m = el('span', 'beside-who'); down.forEach(({ p, withAi }) => m.append(dot(p, '', withAi))); b.append(m); }
+          const says = shown(t.first).content;
+          b.append(el('span', 'nav-text', says.length > 400 ? says.slice(0, 400) + '…' : says));
+          b.title = 'another line from here' + (t === aim ? (cls === 'left' ? ' · ←' : ' · →') : '');
+          article.append(b);
+        }
         // The other replies made at this point, each as a line of its opening words, so a fork
         // is seen from the road. One that came in a moment ago from someone else is marked.
-        if (settings.xBeside && siblings.length > 1) {
+        if (settings.xBeside && !wide && siblings.length > 1) {
           const beside = el('div', 'beside');
-          const inColumns = !!split && split.at === (node.parent ? canon(node.parent) : null); // already set out beside me
-          siblings.filter(s => s.id !== node.id && !inColumns).slice(0, 6).forEach(sib => {
+          siblings.filter(s => s.id !== node.id).slice(0, 6).forEach(sib => {
             const says = shown(sib.id).content.replace(/\s+/g, ' ');
             const fresh = unread.has(sib.id) || (sib.author !== me && Date.now() - sib.t < 120_000);
             const row = el('div', 'beside-row');
             const stub = button('beside-stub' + (fresh ? ' fresh' : ''), '', () => walk(latestBelow(sib.id), { scroll: true }));
+            stub.dataset.place = sib.id;
             stub.append(el('span', 'beside-text', says.length > 160 ? says.slice(0, 160) + '…' : says));
             stub.title = (fresh ? 'answered here just now · ' : 'another reply made here · ') + 'go there';
             const down = gather(peerPaths.filter(x => x.ids.has(sib.id)).map(x => x.p));
             if (down.length) { const m = el('span', 'beside-who'); down.forEach(({ p, withAi }) => m.append(dot(p, '', withAi))); stub.prepend(m); }
             row.append(stub);
-            if (citedBy.has(sib.id)) row.append(el('span', 'beside-note', '↪ answered from another branch'));
-            // On the message I stand on: my next reply can answer this neighbour too.
-            if (settings.xAlso && isHead) {
-              const on = alsoTo.has(sib.id);
-              const also = button('link-btn also-btn' + (on ? ' on' : ''), on ? '✓ also' : '+ also', () => { if (on) alsoTo.delete(sib.id); else if (alsoTo.size < 4) alsoTo.add(sib.id); render(); input.focus(); });
-              also.title = on ? 'your reply will not answer this one' : 'your reply will answer this one as well';
-              row.append(also);
-            }
             beside.append(row);
           });
-          if (siblings.length > 7 && !inColumns) beside.append(el('span', 'beside-more', `and ${siblings.length - 7} more`));
-          if (settings.xSplit && innerWidth >= 900) {
-            const open = split && split.at === (node.parent ? canon(node.parent) : null);
-            const b = button('link-btn split-btn', open ? 'close side by side' : 'side by side', () => { split = open ? null : { at: node.parent ? canon(node.parent) : null }; render(); });
-            b.title = open ? '' : 'read these replies, and what followed each, in columns';
-            beside.append(b);
-          }
+          if (siblings.length > 7) beside.append(el('span', 'beside-more', `and ${siblings.length - 7} more`));
           article.append(beside);
         }
         spine.append(article);
       });
 
-      // Side by side: from the fork on, my line and its neighbours stand in columns.
-      const k = split && settings.xSplit ? path.findIndex(n => (n.parent ? canon(n.parent) : null) === split.at) : -1;
-      if (split && k < 0) split = null;
-      document.body.classList.toggle('split-view', k >= 0);
-      if (k >= 0) {
-        const sibs = childrenOf(split.at);
-        const mineAt = sibs.findIndex(s => s.id === path[k].id);
-        // my line, and the nearest neighbours either side, three columns at most
-        const shownSibs = sibs.filter((s, i) => i === mineAt || Math.abs(i - mineAt) <= (mineAt === 0 || mineAt === sibs.length - 1 ? 2 : 1)).slice(0, 3);
-        const grid = el('div', 'split');
-        grid.style.setProperty('--cols', shownSibs.length);
-        const mineCol = el('div', 'split-col mine');
-        [...spine.children].slice(k).forEach(a => mineCol.append(a));
-        shownSibs.forEach(sib => {
-          if (sib.id === path[k].id) { grid.append(mineCol); return; }
-          const col = el('div', 'split-col');
-          const line = lineage(latestBelow(sib.id));
-          line.slice(line.findIndex(n => n.id === sib.id)).forEach(n => {
-            const a = el('article', 'node other');
-            a.dataset.place = n.id;
-            const here = peers.filter(p => p.head && canon(p.head) === n.id);
-            if (here.length) a.append(marks(here, ''));
-            const text = el('div', 'node-text');
-            text.append(linked(shown(n.id).content));
-            a.append(text);
-            a.title = 'click to stand here';
-            a.addEventListener('click', e => { if (!e.target.closest('a')) { const keep = split; walk(n.id); split = keep; render(); } });
-            col.append(a);
-          });
-          const more = childrenOf(line[line.length - 1].id).length;
-          if (more) col.append(el('span', 'beside-more', `${more} repl${more === 1 ? 'y' : 'ies'} below`));
-          grid.append(col);
-        });
-        spine.append(grid);
-      }
-
       // The horizon: replies to where I stand.
       const horizon = $('horizon');
       horizon.replaceChildren();
       if (cameFrom && cameFrom.at !== head) cameFrom = null;
-      childrenOf(head).forEach(child => {
+      if (!slot) childrenOf(head).forEach(child => {
         const b = button('candidate' + (cameFrom?.child === child.id ? ' was-here' : ''), shown(child.id).content, () => walk(latestBelow(child.id), { scroll: true }));
         const down = peerPaths.filter(x => x.ids.has(child.id)).map(x => x.p);
         if (down.length) b.append(marks(down));
@@ -2130,7 +3291,7 @@
       });
       peers.forEach(p => {
         const d = drafts.get(p.id);
-        if (!d || (d.head ? canon(d.head) : null) !== head || (p.head ? canon(p.head) : null) !== head) return;
+        if (!d || (d.head && nodes.has(d.head) ? tailOf(d.head) : null) !== head || (p.head && nodes.has(p.head) ? tailOf(p.head) : null) !== head) return;
         if (!d.el.querySelector('.marks')) d.el.prepend(marks([p]));
         horizon.append(d.el);
       });
@@ -2142,11 +3303,41 @@
         row.prepend(d);
         horizon.append(row);
       };
-      if (head) peers.forEach(p => { if (p.composing.some(c => nodes.has(c) && canon(c) === head)) composer(p, false); });
-      if (pending.has(head)) composer({ id: me, ai: false }, true);
+      if (head) peers.forEach(p => { if (p.composing.some(c => nodes.has(c) && tailOf(c) === head)) composer(p, false); });
+      if ([...pending.keys()].some(k => nodes.has(k) && tailOf(k) === head)) composer({ id: me, ai: false }, true);
 
-      $('replyInput').placeholder = nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
-      $('summonBtn').hidden = !(aiReady() && head);
+      $('replyInput').placeholder = slot ? 'Begin another line here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
+      $('summonBtn').hidden = !(aiReady() && head) || !!slot;
+      // A retired line is not written into. Whoever began it can open it again.
+      const shut = !slot && settings.xRoom && isRetired(head);
+      document.body.classList.toggle('retired-here', shut);
+      const bar = $('retiredBar');
+      bar.hidden = !shut;
+      bar.replaceChildren();
+      if (shut) {
+        const note = index().notes?.get(stretchOf(head));
+        const words = note && !/^(Retired\.)?$/.test(note.content.trim()) ? note.content.trim() : '';
+        bar.append(el('span', '', 'This branch is retired. A new one can still be begun from any message in it.' + (words ? ' Left on closing: ' + words : '')));
+        if (beganBy(head) === me) bar.append(button('link-btn', 'reopen', () => { append(head, 'Reopened.', me, { reopen: true }); render(); }));
+      }
+      $('retireBtn').hidden = !(head && !slot && settings.xRoom && !shut && beganBy(head) === me);
+      // what I have selected, or am carrying
+      const carry = $('carryBar');
+      carry.replaceChildren();
+      const run = picked();
+      if (carrying && settings.xSelect) {
+        const n = carried.size, here = cursor ?? head, ok = here !== null && !carried.has(here);
+        carry.append(el('span', '', `Carrying ${n} message${n === 1 ? '' : 's'}. Go to the message ${n === 1 ? 'it' : 'they'} should leave from. `));
+        const put = button('link-btn', 'place here', placeCarried);
+        put.disabled = !ok;
+        carry.append(put, button('link-btn', 'cancel', () => { carrying = null; render(); }));
+      } else if (run.length && anchor !== null) {
+        carry.append(el('span', '', `${run.length} message${run.length === 1 ? '' : 's'} selected. `));
+        if (settings.xRoom && mayMove(run[0])) carry.append(button('link-btn', 'move', () => { carrying = { first: run[0], last: run[run.length - 1] }; anchor = null; render(); }));
+        if (run.length > 1) carry.append(button('link-btn', 'merge into one', mergePicked));
+        carry.append(button('link-btn', 'clear', () => { anchor = null; render(); }));
+      }
+      carry.hidden = !carry.childNodes.length;
       $('notice').textContent = notice;
       if (refocus && editing) {
         editor.focus();
@@ -2160,21 +3351,147 @@
     function autoResize() {
       input.style.height = 'auto';
       input.style.height = input.scrollHeight + 'px';
+      try { lastGood = input.value; drawQuotes(); } catch {} // (not yet set up on the first call)
     }
 
     const composeRecorder = createRecorder({ surface: surfaceOf(input) });
     composeRecorder.start();
 
-    // Messages, beside the one I stand on, that my next reply answers as well.
-    const alsoTo = new Set();
+    // Quoting: words selected in a message can be taken along with my next one.
+    // Each lands in my draft as a line beginning ">", where I am writing, and I answer beneath
+    // it; so one message can take up several things said, each with its answer under it.
+    let quoting = []; // { id, text } : where the quoted lines now in my draft came from
+    const quoteBtn = button('quote-btn', 'quote', () => {
+      const got = selectedIn();
+      quoteBtn.hidden = true;
+      if (!got) return;
+      quoting.push(got);
+      // It goes where I was writing: after the line my caret was last on.
+      let at = Math.min(caretWas, input.value.length);
+      const eol = input.value.indexOf('\n', at);
+      at = eol < 0 ? input.value.length : eol;
+      getSelection().removeAllRanges();
+      const before = input.value.slice(0, at), after = input.value.slice(at);
+      const lead = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+      const put = lead + '> ' + got.text + '\n';
+      input.value = before + put + after.replace(/^\n/, '');
+      input.focus();
+      input.setSelectionRange(at + put.length, at + put.length);
+      caretWas = at + put.length;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    quoteBtn.hidden = true;
+    let caretWas = 0; // where my caret was in the draft when I last left it
+    input.addEventListener('input', () => { caretWas = input.selectionEnd; });
+    input.addEventListener('blur', () => { caretWas = input.selectionEnd; });
+    quoteBtn.addEventListener('mousedown', e => e.preventDefault()); // keep the selection while it is pressed
+
+    // A quote in my draft is a block, as it will be in the message: its words cannot be changed
+    // (select less to quote less), a click on it goes to where it was said, and Backspace at
+    // its end, or deleting the whole of it, takes it out. It is drawn by a mirror of the draft
+    // laid behind the box, the box's own text being left unseen while there are quotes in it.
+    const quoteLines = (value = input.value) => {
+      const out = [];
+      let at = 0;
+      for (const line of value.split('\n')) {
+        const q = line.startsWith('> ') ? quoting.find(x => x.text === line.slice(2)) : null;
+        if (q) out.push({ from: at, to: at + line.length, q });
+        at += line.length + 1;
+      }
+      return out;
+    };
+    const mirror = el('div', 'reply-mirror');
+    mirror.setAttribute('aria-hidden', 'true');
+    input.before(mirror);
+    let lastGood = input.value;
+    function drawQuotes() {
+      const any = quoteLines().length > 0;
+      input.classList.toggle('has-quotes', any);
+      mirror.hidden = !any;
+      if (!any) return;
+      mirror.replaceChildren(...input.value.split('\n').map(line => {
+        const quote = line.startsWith('> ') && quoting.some(x => x.text === line.slice(2));
+        const row = el('div', quote ? 'mq' : '');
+        if (quote) row.append(el('span', 'mq-mark', '> '), line.slice(2)); else row.textContent = line || '\u200b';
+        return row;
+      }));
+      mirror.style.top = input.offsetTop + 'px';
+      mirror.style.left = input.offsetLeft + 'px';
+      mirror.style.width = input.clientWidth + 'px';
+      mirror.style.height = input.clientHeight + 'px';
+      mirror.scrollTop = input.scrollTop;
+    }
+    input.addEventListener('scroll', () => { mirror.scrollTop = input.scrollTop; });
+    addEventListener('resize', drawQuotes);
+    input.addEventListener('input', () => {
+      // a change that reached into a quote without removing the whole of it is undone
+      const was = quoteLines(lastGood), now = quoteLines();
+      if (now.length < was.length) {
+        const lost = was.filter(w => !now.some(n => n.q === w.q));
+        const whole = lastGood.length - input.value.length >= Math.min(...lost.map(w => w.to - w.from));
+        if (!whole) {
+          const caret = Math.min(input.selectionEnd, lastGood.length);
+          input.value = lastGood;
+          input.setSelectionRange(caret, caret);
+        } else quoting = quoting.filter(q => !lost.some(w => w.q === q) || now.some(n => n.q === q));
+      }
+      lastGood = input.value;
+      drawQuotes();
+    });
+    input.addEventListener('keydown', e => {
+      if (e.key !== 'Backspace' || e.metaKey || e.ctrlKey || e.altKey || input.selectionStart !== input.selectionEnd) return;
+      const at = input.selectionStart, hit = quoteLines().find(l => at > l.from && at <= l.to);
+      if (!hit) return;
+      e.preventDefault(); // at the end of a quote, or inside it: the whole quote goes
+      const v = input.value, end = v[hit.to] === '\n' ? hit.to + 1 : hit.to;
+      quoting = quoting.filter(q => q !== hit.q);
+      input.value = v.slice(0, hit.from) + v.slice(end);
+      input.setSelectionRange(hit.from, hit.from);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    input.addEventListener('click', e => {
+      if (input.selectionStart !== input.selectionEnd || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const at = input.selectionStart, hit = quoteLines().find(l => at >= l.from && at <= l.to);
+      if (!hit || !nodes.has(hit.q.id)) return;
+      const end = Math.min(input.value.length, hit.to + 1);
+      input.setSelectionRange(end, end); // the caret has no business inside a quote
+      toSource(hit.q.id);
+    });
+    document.body.append(quoteBtn);
+    function selectedIn() {
+      const sel = getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+      const inText = node => (node.nodeType === 1 ? node : node.parentElement)?.closest('#spine article.node .node-text');
+      const a = inText(sel.anchorNode), b = inText(sel.focusNode);
+      const text = sel.toString().trim();
+      if (!a || a !== b || !text) return null;
+      return { id: shown(a.closest('article.node').dataset.place).id, text: text.replace(/\s+/g, ' ').slice(0, 600).trim() };
+    }
+    document.addEventListener('selectionchange', () => {
+      const got = settings.xQuote && !editing ? selectedIn() : null;
+      quoteBtn.hidden = !got;
+      if (!got) return;
+      const box = getSelection().getRangeAt(0).getBoundingClientRect();
+      quoteBtn.style.left = Math.max(8, Math.min(innerWidth - 70, box.left + box.width / 2 - 26)) + 'px';
+      quoteBtn.style.top = Math.max(8, box.top - 34) + 'px';
+    });
+    addEventListener('scroll', () => { quoteBtn.hidden = true; }, { passive: true });
     function reply() {
       const content = input.value.trim();
       if (!content) return input.focus();
+      if (!slot && settings.xRoom && isRetired(head)) return;
       const recorded = takeTrace(composeRecorder);
-      const also = [...alsoTo].filter(id => nodes.has(id) && id !== head);
-      alsoTo.clear();
-      const justBefore = settings.xBeside && head !== null && childrenOf(head).some(c => c.author !== me && Date.now() - c.t < 120_000);
-      const node = append(head, content, me, { trace: settings.trace ? recorded : undefined, also });
+      const justBefore = settings.xBeside && !settings.xRoom && head !== null && childrenOf(head).some(c => c.author !== me && Date.now() - c.t < 120_000);
+      dropWayBack();
+      const quotes = quoting.filter((q, i) => nodes.has(q.id) && content.includes('> ' + q.text) && quoting.findIndex(o => o.text === q.text) === i);
+      quoting = [];
+      let node;
+      if (slot) { // a line of its own, beside the message I stepped away from
+        const from = nodes.get(slot.from), above = upOf(slot.from);
+        slot = null;
+        node = append(from.parent, content, me, { trace: settings.trace ? recorded : undefined, quotes,
+          ...(settings.xRoom ? { fork: true, seen: above && above !== (from.parent ? canon(from.parent) : null) ? [above] : [] } : {}) });
+      } else node = append(head, content, me, { trace: settings.trace ? recorded : undefined, quotes, seen: settings.xRoom ? looseEnds(head) : undefined });
       input.value = '';
       composeRecorder.start();
       autoResize();
@@ -2190,25 +3507,103 @@
     // Moving about the tree from the keyboard: Alt with an arrow. Up to the message above, down
     // to a reply, left and right between the replies made at the same point. Only while nothing
     // is being written, so the keys keep their usual meaning in a draft.
+    // Shift held a moment, on its own and not in the middle of writing: see versions, not neighbours.
+    const shiftOff = () => { clearTimeout(shiftTimer); shiftTimer = null; if (shiftHeld) { shiftHeld = false; render(); } };
     window.addEventListener('keydown', e => {
-      if (!e.altKey || e.metaKey || e.ctrlKey || !e.key.startsWith('Arrow') || editing || $('settings').open) return;
+      if (e.key === 'Shift') {
+        const f = document.activeElement;
+        if (!settings.xNav || editing || shiftHeld || shiftTimer || (f && /TEXTAREA|INPUT|SELECT/.test(f.tagName) && (f.value || f !== input))) return;
+        shiftTimer = setTimeout(() => { shiftTimer = null; shiftHeld = true; render(); }, 140);
+      } else if (!e.key.startsWith('Arrow')) shiftOff();
+    }, true);
+    window.addEventListener('keyup', e => { if (e.key === 'Shift') shiftOff(); }, true);
+    window.addEventListener('blur', shiftOff);
+    // Cmd+Delete, with the reply box empty or not in use: retire the branch I am in, or reopen it.
+    window.addEventListener('keydown', e => {
+      if (e.key !== 'Backspace' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || editing || slot || $('settings').open) return;
       const f = document.activeElement;
-      if (f && (f.tagName === 'TEXTAREA' || f.tagName === 'INPUT') && f.value) return;
+      if (f && /TEXTAREA|INPUT|SELECT/.test(f.tagName) && (f.value || f !== input)) return;
+      const re = [...$('retiredBar').querySelectorAll('button')].find(b => b.textContent === 'reopen');
+      if (re) { e.preventDefault(); re.click(); } else if (!$('retireBtn').hidden) { e.preventDefault(); $('retireBtn').click(); }
+    });
+    $('retireBtn').addEventListener('click', () => {
+      if (!head || slot || isRetired(head) || beganBy(head) !== me) return;
+      append(head, 'Retired.', me, { retire: true, since: stretchOf(head) });
+      // (a trial, `xHome`: having closed a branch, I am taken to the leftmost one still open)
+      if (settings.xHome) {
+        const lay = layoutOf(), to = lay.ends.find(id => id && id !== GHOST && !isGone(id) && !isRetired(id));
+        if (to && nodes.has(to)) return walk(to, { scroll: true });
+      }
+      render();
+    });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && !slot && !editing && !$('settings').open && (anchor !== null || carrying)) { e.preventDefault(); anchor = null; carrying = null; render(); } });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && slot && !editing && !$('settings').open) { e.preventDefault(); shutSlot(); } });
+    // Alt+[ and Alt+]: the same as Alt+Left and Alt+Right, across the map. (By the key's place on
+    // the keyboard, since with Alt held those keys type other characters.)
+    window.addEventListener('keydown', e => {
+      if (!e.altKey || e.metaKey || e.ctrlKey || (e.code !== 'BracketLeft' && e.code !== 'BracketRight') || !settings.xNav || !settings.xAltMap || editing || $('settings').open) return;
+      const f = document.activeElement;
+      if (f && (f.tagName === 'TEXTAREA' || f.tagName === 'INPUT' || f.tagName === 'SELECT') && (f.value || f !== input)) return;
+      e.preventDefault();
+      // with Shift as well: the same as Shift+Left and Shift+Right, between the versions of a rewritten message
+      if (e.shiftKey) { window.dispatchEvent(new KeyboardEvent('keydown', { key: e.code === 'BracketRight' ? 'ArrowRight' : 'ArrowLeft', shiftKey: true, bubbles: true, cancelable: true })); return; }
+      const t = slot ? null : acrossMap(e.code === 'BracketRight' ? 'right' : 'left');
+      if (t) cross(t, cursor ?? head, t.to);
+    });
+    window.addEventListener('keydown', e => {
+      if ((!e.altKey && !settings.xNav) || (e.metaKey && !(settings.xNav && !e.shiftKey && /Left|Right/.test(e.key))) || e.ctrlKey || !e.key.startsWith('Arrow') || editing || $('settings').open) return;
+      const f = document.activeElement;
+      if (f && (f.tagName === 'TEXTAREA' || f.tagName === 'INPUT' || f.tagName === 'SELECT') && (f.value || f !== input)) return;
+      if (settings.xNav && settings.xSelect && e.shiftKey && !slot && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { // with Shift, up and down: stretch the selection
+        const path = lineage(head), i = path.findIndex(n => n.id === (cursor ?? head)), to = path[i + (e.key === 'ArrowDown' ? 1 : -1)];
+        e.preventDefault();
+        if (to) { if (anchor === null) anchor = path[i].id; look(to.id, true, true); }
+        return;
+      }
+      if (settings.xNav && e.shiftKey) { // with Shift: between the versions of a revised message
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const path = lineage(head);
+        for (let i = path.findIndex(n => n.id === (cursor ?? head)); i >= 0; i--) {
+          const list = versionsOf(path[i].id);
+          if (list.length < 2) continue;
+          const to = list[list.indexOf(shown(path[i].id)) + (e.key === 'ArrowRight' ? 1 : -1)];
+          if (to) choose(path[i].id, to.id);
+          e.preventDefault();
+          return;
+        }
+        return;
+      }
+      if (e.shiftKey) return;
+      if (settings.xNav && settings.xHead && e.altKey && /Up|Down/.test(e.key) && !slot) {
+        // with Alt, up and down: to where a branch begins on my thread, the one above or the one below (past the last, to the end)
+        const path = lineage(head), i = path.findIndex(n => n.id === (cursor ?? head));
+        const begins = k => k === 0 || childrenOf(upOf(path[k].id)).length > 1;
+        let k = i;
+        if (e.key === 'ArrowUp') { for (k = i - 1; k > 0 && !begins(k); k--); }
+        else { for (k = i + 1; k < path.length - 1 && !begins(k); k++); }
+        e.preventDefault();
+        if (i >= 0 && k >= 0 && k < path.length && k !== i) look(path[k].id);
+        return;
+      }
+      if (settings.xNav && settings.xAltMap && e.altKey && /Left|Right/.test(e.key)) {
+        const t = slot ? null : acrossMap(e.key === 'ArrowRight' ? 'right' : 'left');
+        if (t) cross(t, cursor ?? head, t.to);
+        e.preventDefault();
+        return;
+      }
+      if (settings.xNav) { if (step(e.key, e.metaKey)) e.preventDefault(); return; }
       const here = head !== null ? nodes.get(head) : null;
       let to = null;
-      if (e.key === 'ArrowUp') to = here && here.parent ? canon(here.parent) : null;
+      if (e.key === 'ArrowUp') to = here ? upOf(head) : null;
       else if (e.key === 'ArrowDown') to = childrenOf(head)[0]?.id ?? null;
       else if (here) {
-        const sibs = childrenOf(here.parent);
+        const sibs = childrenOf(upOf(head));
         const i = sibs.findIndex(s => s.id === head);
         if (sibs.length > 1) to = sibs[(i + (e.key === 'ArrowRight' ? 1 : -1) + sibs.length) % sibs.length].id;
       }
       if (!to) return;
       e.preventDefault();
-      const keep = split;
       walk(to, { scroll: true });
-      split = keep;
-      render();
     });
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -2233,7 +3628,7 @@
     // ───────────────────────── settings ─────────────────────────
     const DEFAULT_MODELS = { anthropic: 'claude-fable-5-2', openai: 'gpt-4o' };
     const fields = { theme: 's_theme', kind: 's_kind', base: 's_base', key: 's_key', model: 's_model', system: 's_system' };
-    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xMap: 'x_map', xBeside: 'x_beside', xAlso: 'x_also', xSplit: 'x_split' };
+    const checks = { auto: 's_auto', lend: 's_lend', trace: 's_trace', live: 's_live', follow: 's_follow', xMap: 'x_map', xBeside: 'x_beside', xRoom: 'x_room', xQuote: 'x_quote', xNav: 'x_nav', xAltMap: 'x_altmap', xSelect: 'x_select', xAuthor: 'x_author', xBars: 'x_bars', xHead: 'x_head', xFind: 'x_find', xAsk: 'x_ask', xHome: 'x_home' };
 
     function syncSettingsForm() {
       $('s_aiFields').hidden = !settings.kind;
@@ -2266,6 +3661,7 @@
       $(id).addEventListener('change', () => {
         settings[key] = $(id).checked;
         store.set('dialogue:settings', settings);
+        if (key === 'xRoom') { ix = null; render(); }
         publishPresence();
         if (key === 'live') queueDraft();
         if (key === 'follow') { beFollowed(); syncAsk(); }
@@ -2324,7 +3720,6 @@
       draftTimer = 0;
       pending.clear();
       following = null;
-      split = null;
       unread.clear();
       cameFrom = null;
       notice = '';
@@ -2430,6 +3825,36 @@
     toLatest();
     $('replyInput').focus({ preventScroll: true }); // ready to write on opening
     connect();
+
+    // Hot reloading, when served from this machine by serve.mjs: the page loads itself again
+    // when one of its files changes. What I was writing and where I had scrolled to are carried
+    // across; the dialogue, my place in it and the address are kept as they always are.
+    if (['127.0.0.1', 'localhost'].includes(location.hostname)) {
+      const KEPT = 'dialogue:reload';
+      try {
+        const kept = JSON.parse(sessionStorage.getItem(KEPT) || 'null');
+        sessionStorage.removeItem(KEPT);
+        if (kept && kept.path === location.pathname) {
+          if (kept.draft) { input.value = kept.draft; autoResize(); input.setSelectionRange(kept.caret, kept.caret); }
+          if (Array.isArray(kept.quoting)) { quoting = kept.quoting.filter(q => q && nodes.has(q.id)); autoResize(); }
+          if (kept.slot && nodes.has(kept.slot.from) && settings.xNav) { slot = kept.slot; publishPresence(); render(); }
+          requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, kept.y)));
+        }
+      } catch {}
+      let opened = false;
+      const feed = new EventSource('/~reload');
+      feed.onopen = () => { opened = true; };
+      feed.onerror = () => { if (!opened) feed.close(); }; // some other server: nothing to listen to
+      feed.onmessage = () => {
+        const go = () => {
+          if (editing || $('settings').open || finding || asking) return setTimeout(go, 1000); // not in the middle of a change, a search, or a note to my assistant
+          if (tasks.some(t => t.answer === undefined)) return setTimeout(go, 1000); // nor while a request is out
+          try { sessionStorage.setItem(KEPT, JSON.stringify({ path: location.pathname, draft: input.value, caret: input.selectionEnd, y: scrollY, slot, quoting })); } catch {}
+          location.reload();
+        };
+        go();
+      };
+    }
   </script>
 </body>
 </html>
