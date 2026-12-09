@@ -10,6 +10,12 @@
 // port cannot, because the only thing that crosses is what these two halves
 // carry.
 //
+// That is a statement about what the guest can ask of the HOST. It says nothing
+// about what else the guest's own realm can reach: a frame or worker with
+// network access can still send anything it was granted out to the internet.
+// Confining that is the embedder's job (a content security policy, a worker
+// with no network), not something a port can do.
+//
 //   host:   const program = portProgram(port1);
 //           const proc = kernel.spawn(program, { fs: grant });
 //           ... kernel.connect(...), kernel.start() ...
