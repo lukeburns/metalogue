@@ -603,6 +603,7 @@
     .file-kind { color: var(--muted); font-size: 0.74rem; margin-left: auto; }
     .file-foot { display: flex; gap: 1rem; font-size: 0.78rem; }
     article.node.write-folded { display: none; }
+    .file-foot:empty { display: none; }
     .page-card .page-open { font: inherit; padding: 0.35rem 0.7rem; border: 1px solid var(--muted); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
     .page-card .page-open.on { border-color: var(--now); color: var(--now); }
     .page-card .page-size { color: var(--muted); font-size: 0.74rem; }
@@ -822,7 +823,7 @@
 
   <div id="tasks" class="tasks" hidden></div>
   <aside id="stage" class="stage" hidden>
-    <div class="stage-bar"><button type="button" id="stagePrev" class="link-btn" title="the files before this write">‹</button><span id="stageTitle"></span><button type="button" id="stageNext" class="link-btn" title="the files after the next write">›</button><span class="stage-gap"></span><button type="button" id="stageReload" class="link-btn" title="run it again from the start">run again</button><button type="button" id="stageShut" class="link-btn">close</button></div>
+    <div class="stage-bar"><button type="button" id="stagePrev" class="link-btn" title="the files before this write">‹</button><span id="stageTitle"></span><button type="button" id="stageNext" class="link-btn" title="the files after the next write">›</button><span class="stage-gap"></span><button type="button" id="stageView" class="link-btn" title="index.html: the page running, or its source">source</button><button type="button" id="stageReload" class="link-btn" title="load the page again from the start">refresh</button><button type="button" id="stageShut" class="link-btn">close</button></div>
     <div id="stageTabs" class="stage-tabs"></div>
     <pre id="stageSource" class="stage-source" hidden></pre>
     <iframe id="stageFrame" sandbox="allow-scripts allow-modals allow-forms" title="a page written in this dialogue"></iframe>
@@ -2802,19 +2803,18 @@
       return { ok: code === 0, said };
     }
     // What a write looks like in the dialogue: its files, one to a row. A row opens that file at
-    // the right, as it stood once the write was made; the first opens the page running.
+    // the right, as it stood once the write was made; index.html opens as the page, running.
     const KINDS = { html: 'HTML', css: 'CSS', js: 'JS', json: 'JSON', txt: 'text', svg: 'SVG', md: 'Markdown' };
     function writeCard(div, files, at, more = null) {
       div.className = 'node-text page-card';
       const on = staged && stageStep()?.id === at;
-      const go = tab => () => { if (on && stageTab === tab) staged = false; else { staged = true; stageV = at; stageTab = tab; } render(); };
+      const go = tab => () => { if (on && stageTab === tab) staged = false; else { staged = true; stageV = at; stageTab = tab; stageSrc = false; } render(); };
       const rows = [...files].sort(([a], [b]) => (b === 'index.html') - (a === 'index.html') || a.localeCompare(b)).map(([name, body]) => {
         const row = button('file-row' + (on && stageTab === name ? ' on' : ''), '', go(name));
         row.append(el('span', 'file-name', name), el('span', 'file-kind', `${KINDS[name.split('.').pop()] || 'file'} · ${body.split('\n').length} line${body.split('\n').length === 1 ? '' : 's'}`));
         return row;
       });
       const foot = el('div', 'file-foot');
-      foot.append(button('link-btn' + (on && stageTab === 'page' ? ' now' : ''), on && stageTab === 'page' ? 'running at the right' : 'run it', go('page')));
       if (more) foot.append(more);
       div.replaceChildren(...rows, foot);
     }
@@ -2930,7 +2930,7 @@
       unhear();
       return { text, wrote, lost: wrote && !filesNow().has('index.html') };
     }
-    let stageV = null, stageTab = 'page'; // the write the panel stands at (null: the last on my line), and what is shown there: the page running, or one file
+    let stageV = null, stageTab = 'index.html', stageSrc = false; // the write the panel stands at (null: the last on my line), the file shown there, and whether index.html is shown as its source and not running
     function drawStage() {
       const st = $('stage'), steps = writesOn(head), v = stageStep(steps);
       if (!v) staged = false;
@@ -2944,11 +2944,14 @@
       $('stagePrev').disabled = i === 0; $('stageNext').disabled = i === steps.length - 1;
       $('stagePrev').onclick = () => { stageV = steps[i - 1].id; render(); };
       $('stageNext').onclick = () => { stageV = i + 1 === steps.length - 1 ? null : steps[i + 1].id; render(); };
-      if (stageTab !== 'page' && !files.has(stageTab)) stageTab = 'page';
-      const tab = (name, label, cls = '') => button((stageTab === name ? 'on ' : '') + cls, label, () => { stageTab = name; render(); });
-      $('stageTabs').replaceChildren(tab('page', 'running'), ...[...files.keys()].map(name => tab(name, name, changed.has(name) ? 'changed' : '')));
-      const src = $('stageSource'), frame = $('stageFrame');
-      frame.hidden = stageTab !== 'page'; src.hidden = !frame.hidden;
+      if (!files.has(stageTab)) stageTab = files.has('index.html') ? 'index.html' : [...files.keys()][0];
+      const tab = (name, cls = '') => button((stageTab === name ? 'on ' : '') + cls, name, () => { if (name !== stageTab) stageSrc = false; stageTab = name; render(); });
+      $('stageTabs').replaceChildren(...[...files.keys()].map(name => tab(name, changed.has(name) ? 'changed' : '')));
+      const src = $('stageSource'), frame = $('stageFrame'), runs = stageTab === 'index.html';
+      // (index.html is the page: it is shown running, and as its source when asked; any other file is read)
+      frame.hidden = !runs || stageSrc; src.hidden = !frame.hidden;
+      $('stageView').hidden = !runs; $('stageView').textContent = stageSrc ? 'preview' : 'source';
+      $('stageReload').hidden = frame.hidden;
       if (!src.hidden) {
         // (a file as it stood after this write; the lines it did not have before are lit)
         let was = null;
@@ -4559,7 +4562,8 @@
     $('appendBtn').addEventListener('click', reply);
     // (while I am beginning a line beside a message, the AI is asked for one there too: another answer to what that message answers)
     $('stageShut').addEventListener('click', () => { staged = false; render(); });
-    $('pageBtn').addEventListener('click', () => { staged = !staged; stageV = null; render(); });
+    $('stageView').addEventListener('click', () => { stageSrc = !stageSrc; render(); });
+    $('pageBtn').addEventListener('click', () => { staged = !staged; stageV = null; stageTab = 'index.html'; stageSrc = false; render(); });
     $('stageReload').addEventListener('click', () => { const f = $('stageFrame'), d = f.srcdoc; f.srcdoc = ''; requestAnimationFrame(() => { f.srcdoc = d; }); });
     $('summonBtn').addEventListener('click', () => slot ? summon(upOf(slot.from), slot.from) : summon(head));
 
@@ -4992,7 +4996,7 @@
         if (kept && kept.path === location.pathname) {
           if (kept.draft) { input.value = kept.draft; autoResize(); input.setSelectionRange(kept.caret, kept.caret); if (Array.isArray(kept.events) && kept.events.length) composeRecorder.resume(kept.events); }
           if (Array.isArray(kept.quoting)) { quoting = kept.quoting.filter(q => q && nodes.has(q.id)); autoResize(); }
-          if (kept.staged) { staged = true; stageV = kept.stageV || null; stageTab = kept.stageTab || 'page'; render(); }
+          if (kept.staged) { staged = true; stageV = kept.stageV || null; stageTab = kept.stageTab || 'index.html'; render(); }
           if (kept.slot && nodes.has(kept.slot.from) && settings.xNav) { slot = kept.slot; publishPresence(); render(); }
           requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, kept.y)));
         }
