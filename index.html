@@ -808,7 +808,7 @@
         <button type="button" id="retireBtn" class="link-btn" hidden title="close this branch: nothing more is written into it, and it is set aside at the right of the map. It can be reopened. Leaves no message. · ⌘⌫ when the reply box is empty">retire this branch</button>
         <button type="button" id="joinBtn" class="link-btn" hidden title="bring another line to meet this one: choose it, then write the message where they meet. Or ⌘-click a line on the map. · ⌘J">join…</button>
         <button type="button" id="summonBtn" class="link-btn" hidden>summon ai here</button>
-        <button type="button" id="pageBtn" class="link-btn" title="the page written on this line: run it, read its files, step through its versions" hidden>page</button>
+        <button type="button" id="pageBtn" class="link-btn" title="the files written on this line: run the page, read them, step back through the writes" hidden>page</button>
         <button type="button" id="appendBtn" class="link-btn">Append</button>
       </div>
     </section>
@@ -816,7 +816,7 @@
 
   <div id="tasks" class="tasks" hidden></div>
   <aside id="stage" class="stage" hidden>
-    <div class="stage-bar"><button type="button" id="stagePrev" class="link-btn" title="the version before">‹</button><span id="stageTitle"></span><button type="button" id="stageNext" class="link-btn" title="the version after">›</button><button type="button" id="stageUse" class="link-btn" title="make this the version read in the dialogue, and the one my AI works from" hidden>read this one</button><span class="stage-gap"></span><button type="button" id="stageReload" class="link-btn" title="run it again from the start">run again</button><button type="button" id="stageShut" class="link-btn">close</button></div>
+    <div class="stage-bar"><button type="button" id="stagePrev" class="link-btn" title="the files before this write">‹</button><span id="stageTitle"></span><button type="button" id="stageNext" class="link-btn" title="the files after the next write">›</button><span class="stage-gap"></span><button type="button" id="stageReload" class="link-btn" title="run it again from the start">run again</button><button type="button" id="stageShut" class="link-btn">close</button></div>
     <div id="stageTabs" class="stage-tabs"></div>
     <pre id="stageSource" class="stage-source" hidden></pre>
     <iframe id="stageFrame" sandbox="allow-scripts allow-modals allow-forms" title="a page written in this dialogue"></iframe>
@@ -2103,9 +2103,10 @@
           div.append(cut);
         }
       } else if (isPage(version.content)) {
-        // (a page: not read as text here; it runs beside the dialogue, and "revise" shows what it is made of)
+        // (a write: not read as text here; its files open beside the dialogue, as they stood once it was made)
         div.classList.add('page-card');
-        const open = button('page-open' + (staged === place ? ' on' : ''), staged === place ? 'page · running at the right' : 'page · run it', () => { staged = staged === place ? null : place; render(); });
+        const on = staged && stageStep()?.id === place;
+        const open = button('page-open' + (on ? ' on' : ''), on ? 'wrote · open at the right' : 'wrote · open', () => { if (on) staged = false; else { staged = true; stageV = place; } render(); });
         div.append(open, el('span', 'page-size', [...filesIn(version.content)].map(([name, body]) => `${name} · ${body.split('\n').length} lines`).join('   ')));
       } else {
         div.append(quoted(version.content, version.quotes));
@@ -2714,7 +2715,9 @@
     };
     const bundleOf = files => files.size === 1 && files.has('index.html') ? files.get('index.html')
       : [...files].sort(([a], [b]) => (b === 'index.html') - (a === 'index.html') || a.localeCompare(b)).map(([name, body]) => '=== ' + name + '\n' + body).join('\n');
-    const isPage = text => filesIn(text).has('index.html');
+    // A message that is files is a write: it puts those files where it stands, for everything below it on its line.
+    const isPage = text => filesIn(text).size > 0;
+    const writeOf = (name, body) => '=== ' + name + '\n' + body;
     // The page as it is run: index.html, with the files it names beside it put in where it names them.
     // (The frame is sealed and has no address to fetch them from, so this is all the serving there is.)
     // A page is served from its files: what index.html names among them is put in its place
@@ -2732,25 +2735,18 @@
         .replace(/\b(src|href)=(["'])\.?\/?([\w-]+\.\w+)\2/gi, (all, attr, q, name) => files.has(name) && name !== 'index.html' ? `${attr}=${q}${url(name)}${q}` : all)
         .replace(/^(\s*<!doctype[^>]*>)?/i, m => (m || '') + first + (files.size > 1 ? answer : ''));
     }
-    // A page's files as a log (a LogVfs): every version of its message, oldest first, written into
-    // it, so that any version is the log read up to a mark, and what a version changed is the
-    // events that carry its name. Built from the dialogue and kept only while the versions are the same.
-    const pageLogs = new Map(); // place -> { key, log, marks: version id -> how long the log was once it was in }
-    function pageFs(place) {
-      const list = versionsOf(place).filter(v => isPage(v.content)), key = list.map(v => v.id).join();
-      const had = pageLogs.get(place);
-      if (had && had.key === key) return had;
+    // The files at a place in the dialogue are every write above it on its line, one after
+    // another: a log (a LogVfs) whose events are those messages. So the files as they stood at
+    // any message are the log read up to its mark, a fork starts from the files where it left,
+    // and what a write changed is the events that carry its name. Nothing is kept anywhere else.
+    const writesOn = at => at && nodes.has(at) ? lineage(at).filter(n => isPage(shown(n.id).content)) : [];
+    function pageFs(steps) {
       const log = new LogVfs(), marks = new Map();
-      let before = new Map();
-      for (const v of list) {
-        const files = filesIn(v.content), meta = { version: v.id, by: v.author };
-        for (const name of before.keys()) if (!files.has(name)) log.removeFile('/page/' + name, meta);
-        for (const [name, body] of files) log.writeFile('/page/' + name, body, meta);
-        before = files; marks.set(v.id, log.length);
+      for (const n of steps) {
+        for (const [name, body] of filesIn(shown(n.id).content)) log.writeFile('/page/' + name, body, { node: n.id, by: n.author });
+        marks.set(n.id, log.length);
       }
-      const made = { key, log, marks, list };
-      pageLogs.set(place, made);
-      return made;
+      return { log, marks };
     }
     const filesOf = view => new Map(view.readDir('/page').sort((a, b) => (b === 'index.html') - (a === 'index.html') || a.localeCompare(b)).map(name => [name, view.readFile('/page/' + name)]));
     const served = text => servedFiles(filesIn(text));
@@ -2800,9 +2796,9 @@
       for (let c; (c = await proc.stdout.read()) !== null;) said += c;
       return { ok: code === 0, said };
     }
-    let staged = null; // the place whose page is running at the right
-    // The page on the line I am reading: the nearest message above that is one.
-    function linePage() { return head ? [...lineage(head)].reverse().find(n => isPage(shown(n.id).content))?.id || null : null; }
+    let staged = false; // whether the files of the line I am reading are open at the right
+    // The write the panel stands at: the one I stepped to, if it is on the line I am reading; otherwise the last on it.
+    function stageStep(steps = writesOn(head)) { return steps.find(n => n.id === stageV) || steps[steps.length - 1] || null; }
     // The browser's own model does not only reply. Summoned, it is shown the line in outline (each
     // message's id, whose it is and how it begins), the last few in full, and what page there is;
     // and each turn it does one thing, said as one JSON object: read a message or a file, write
@@ -2836,36 +2832,24 @@
     async function act(parentId, onShow, commit) {
       const path = lineage(parentId), own = myAI();
       const who = n => n.author === own ? 'you' : n.author === me ? 'person' : isAI(n.author) ? 'another AI' : 'someone else';
-      const pageNote = c => 'a page, with files ' + [...filesIn(c)].map(([f, b]) => `${f} (${b.split('\n').length} lines)`).join(', ');
+      const pageNote = c => 'wrote ' + [...filesIn(c)].map(([f, b]) => `${f} (${b.split('\n').length} lines)`).join(', ');
       const clip = (t, n) => { t = t.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
       const said = n => shown(n.id).content;
       const outline = path.slice(-40).map(n => `[${n.id.slice(0, 6)}] ${who(n)}: ${isPage(said(n)) ? pageNote(said(n)) : clip(said(n), 80)}`).join('\n');
       const recent = path.slice(-3).map(n => `${who(n)}: ${isPage(said(n)) ? '(' + pageNote(said(n)) + ')' : said(n).length > 1500 ? said(n).slice(0, 1500) + '…' : said(n)}`).join('\n\n');
-      const place = [...path].reverse().find(n => isPage(said(n)))?.id || null;
-      // The page's files are a log in which every write is an event (a LogVfs). It is rebuilt
-      // from what the dialogue already holds, one version of the message after another, ending
-      // with the one being read; and each write made now goes back into the dialogue at once,
-      // as a new version of the message, so the page's history is the log and nothing is kept elsewhere.
-      const log = new LogVfs(), grant = new ScopedVfs(log, 'page');
-      if (place) {
-        const reading = shown(place);
-        let before = new Map();
-        for (const v of versionsOf(place).filter(v => v !== reading).concat(reading)) {
-          const files = filesIn(v.content), meta = { version: v.id, by: v.author };
-          for (const name of before.keys()) if (!files.has(name)) log.removeFile('/page/' + name, meta);
-          for (const [name, body] of files) log.writeFile('/page/' + name, body, meta);
-          before = files;
-        }
-      }
+      // Its files are those of the line it answers on: every write above, in order (see pageFs).
+      // Each write it makes now goes into the dialogue at once, as a message of its own.
+      const { log } = pageFs(path.filter(n => isPage(said(n)))), grant = new ScopedVfs(log, 'page');
       const filesNow = () => new Map(grant.readDir('/').map(name => [name, grant.readFile(name)]));
-      const unhear = log.subscribe(() => { const files = filesNow(); if (files.has('index.html')) commit(bundleOf(files), place); });
+      const had = log.length > 0;
+      const unhear = log.subscribe(e => commit(e.path.slice(6), e.bytes));
       const listing = () => { const names = grant.readDir('/'); return names.length ? names.map(n => `${n} (${grant.readFile(n).split('\n').length} lines)`).join(', ') : 'none yet'; };
       // (A page already here is run before anything is asked, so that what is wrong with it is known from the start and not found out by accident.)
       let owing = '';
-      if (place) { onShow('running the page…'); const check = await runCheck(grant); if (!check.ok) owing = check.said + '\n' + nextFor(check); }
+      if (filesNow().has('index.html')) { onShow('running the page…'); const check = await runCheck(grant); if (!check.ok) owing = check.said + '\n' + nextFor(check); }
       const messages = [{ role: 'user', content: 'The conversation so far, oldest first, as id, who, and how each message begins:\n' + outline
         + '\n\nThe last messages in full:\n\n' + recent
-        + '\n\n' + (place ? `The page on this line is [${place.slice(0, 6)}], with files: ${listing()}. Writing a file changes it.` : 'There is no page on this line yet. Writing a file starts one.')
+        + '\n\n' + (had ? `The files here are: ${listing()}. index.html is the page. Writing a file changes it.` : 'There are no files here yet. Writing index.html starts a page.')
         + (owing ? '\n\nThat page does not work as it stands.\n' + owing : '')
         + '\n\nAnswer the last message.' }];
       const did = [];
@@ -2923,38 +2907,34 @@
       unhear();
       return { text, wrote, lost: wrote && !filesNow().has('index.html') };
     }
-    let stageV = null, stageTab = 'page'; // the version open in the panel (null: the one being read), and what of it is shown: the page running, or one file
+    let stageV = null, stageTab = 'page'; // the write the panel stands at (null: the last on my line), and what is shown there: the page running, or one file
     function drawStage() {
-      const st = $('stage');
-      if (staged && !(nodes.has(staged) && isPage(shown(staged).content))) staged = null;
+      const st = $('stage'), steps = writesOn(head), v = stageStep(steps);
+      if (!v) staged = false;
       st.hidden = !staged;
-      document.body.classList.toggle('staging', !!staged);
+      document.body.classList.toggle('staging', staged);
       if (!staged) { if (st.dataset.v) { delete st.dataset.v; $('stageFrame').srcdoc = ''; } stageV = null; return; }
-      const fs = pageFs(staged), list = fs.list, reading = shown(staged);
-      const v = list.find(n => n.id === stageV) || (list.includes(reading) ? reading : list[list.length - 1]), i = list.indexOf(v);
+      const fs = pageFs(steps), i = steps.indexOf(v);
       const files = filesOf(fs.log.asOf(fs.marks.get(v.id)));
-      const events = fs.log.log().filter(e => e.meta.version === v.id);
-      const changed = new Set(i ? events.filter(e => e.bytes !== null).map(e => e.path.slice(6)) : []), gone = events.filter(e => e.bytes === null).map(e => e.path.slice(6));
-      $('stageTitle').textContent = `version ${i + 1} of ${list.length}` + (v === reading ? '' : ' · not the one read');
-      $('stagePrev').disabled = i === 0; $('stageNext').disabled = i === list.length - 1;
-      $('stagePrev').onclick = () => { stageV = list[i - 1].id; render(); };
-      $('stageNext').onclick = () => { stageV = list[i + 1].id; render(); };
-      $('stageUse').hidden = v === reading;
-      $('stageUse').onclick = () => { const at = staged; stageV = null; choose(at, v.id); render(); };
+      const changed = new Set(fs.log.log().filter(e => e.meta.node === v.id).map(e => e.path.slice(6)));
+      $('stageTitle').textContent = `write ${i + 1} of ${steps.length}` + (i < steps.length - 1 ? ' · earlier on this line' : '');
+      $('stagePrev').disabled = i === 0; $('stageNext').disabled = i === steps.length - 1;
+      $('stagePrev').onclick = () => { stageV = steps[i - 1].id; render(); };
+      $('stageNext').onclick = () => { stageV = i + 1 === steps.length - 1 ? null : steps[i + 1].id; render(); };
       if (stageTab !== 'page' && !files.has(stageTab)) stageTab = 'page';
       const tab = (name, label, cls = '') => button((stageTab === name ? 'on ' : '') + cls, label, () => { stageTab = name; render(); });
-      $('stageTabs').replaceChildren(tab('page', 'running'), ...[...files.keys()].map(name => tab(name, name, changed.has(name) ? 'changed' : '')), ...gone.map(name => Object.assign(el('button', 'gone', name), { disabled: true, title: 'removed in this version' })));
+      $('stageTabs').replaceChildren(tab('page', 'running'), ...[...files.keys()].map(name => tab(name, name, changed.has(name) ? 'changed' : '')));
       const src = $('stageSource'), frame = $('stageFrame');
       frame.hidden = stageTab !== 'page'; src.hidden = !frame.hidden;
       if (!src.hidden) {
-        // (a file as it stood in this version; the lines the version before did not have are lit)
+        // (a file as it stood after this write; the lines it did not have before are lit)
         let was = null;
-        if (i && changed.has(stageTab)) { try { was = new Set(fs.log.asOf(fs.marks.get(list[i - 1].id)).readFile('/page/' + stageTab).split('\n')); } catch { was = new Set(); } }
+        if (changed.has(stageTab)) { try { was = new Set(fs.log.asOf(i ? fs.marks.get(steps[i - 1].id) : 0).readFile('/page/' + stageTab).split('\n')); } catch { was = new Set(); } } // (a file that was not there before is all new)
         src.replaceChildren(...files.get(stageTab).split('\n').map(line => el('span', was && !was.has(line) ? 'new' : '', line)));
       }
-      if (st.dataset.v !== v.id) { st.dataset.v = v.id; frame.srcdoc = servedFiles(files); } // (only a change of version runs it again)
+      const key = v.id + ':' + shown(v.id).id;
+      if (st.dataset.v !== key) { st.dataset.v = key; frame.srcdoc = files.has('index.html') ? servedFiles(files) : '<p style="font:14px system-ui;color:#777;padding:1rem">No index.html yet, so there is nothing to run.</p>'; } // (only a change of what is there runs it again)
     }
-    // (`beside`: the reply is to stand beside this message, as a line of its own, not after the end of mine)
     async function summon(parentId, beside = null) {
       if (!aiReady() || !nodes.has(parentId)) return;
       pending.set(parentId, (pending.get(parentId) || 0) + 1);
@@ -2971,24 +2951,16 @@
         // My page's own AI speaks under my key, so it is mine by construction: the first time it
         // is about to speak in a dialogue I say so, with the same mark that vouches for an assistant I brought.
         const vouch = () => { if (![...nodes.values()].some(n => n.vouch === me && n.author === me)) { append(parentId, 'Vouched.', me, { vouch: me }); ix = null; setTimeout(() => { try { ix = null; render(); } catch {} }, 400); } }; // (it counts once its signature has been checked)
-        // A page it writes goes into the dialogue write by write: the first makes a message (or a
-        // new version of the page it is working on), and each one after a new version of that.
-        let made = null, lastV = null, under = parentId;
-        const commit = (bundle, place) => {
-          if (mine !== gen) return;
+        // What it writes goes into the dialogue write by write, each a message under the one
+        // before, beginning where it was asked; what it says of it follows the last.
+        let under = parentId;
+        const commit = (name, body) => {
+          if (mine !== gen || body === null) return;
           vouch();
-          const at = place || made;
-          if (at) {
-            const was = lastV ? nodes.get(lastV) : shown(at);
-            const v = append(nodes.get(at).parent, bundle.slice(0, 40_000), myAI(), { revises: was.id, over: was.sig });
-            lastV = v.id;
-            if (shown(at).id !== v.id) chosen.set(at, v.id); // (I asked for the change: I read it, though a version of my own would otherwise come first)
-            staged = at; stageV = null;
-          } else {
-            reply = from ? append(from.parent, bundle.slice(0, 40_000), myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {})
-              : append(parentId, bundle.slice(0, 40_000), myAI(), settings.xRoom ? { seen: [] } : {});
-            made = lastV = staged = under = reply.id;
-          }
+          const text = writeOf(name, body).slice(0, 40_000);
+          reply = !reply && from ? append(from.parent, text, myAI(), settings.xRoom ? { fork: true, seen: parentId !== (from.parent ? canon(from.parent) : null) ? [parentId] : [] } : {})
+            : append(under, text, myAI(), settings.xRoom ? { seen: [] } : {});
+          under = reply.id; staged = true; stageV = null;
           render();
         };
         const acted = settings.kind === 'nano' ? await act(parentId, show, commit).finally(() => writingNow.delete(parentId)) : null;
@@ -4190,8 +4162,7 @@
       $('replyInput').placeholder = slot ? 'Begin another line here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
       $('summonBtn').hidden = !(aiReady() && head) || (!!slot && !(nodes.has(slot.from) && upOf(slot.from)));
       $('summonBtn').textContent = settings.kind === 'nano' ? 'summon nano' : 'summon ai here';
-      const pg = linePage();
-      $('pageBtn').hidden = !pg; $('pageBtn').textContent = pg && staged === pg ? 'close page' : 'page';
+      $('pageBtn').hidden = !writesOn(head).length; $('pageBtn').textContent = staged ? 'close files' : 'files';
       drawStage();
       // A retired line is not written into. Whoever began it can open it again.
       const shut = !slot && settings.xRoom && isRetired(head);
@@ -4544,8 +4515,8 @@
     });
     $('appendBtn').addEventListener('click', reply);
     // (while I am beginning a line beside a message, the AI is asked for one there too: another answer to what that message answers)
-    $('stageShut').addEventListener('click', () => { staged = null; render(); });
-    $('pageBtn').addEventListener('click', () => { const pg = linePage(); staged = staged === pg ? null : pg; stageV = null; render(); });
+    $('stageShut').addEventListener('click', () => { staged = false; render(); });
+    $('pageBtn').addEventListener('click', () => { staged = !staged; stageV = null; render(); });
     $('stageReload').addEventListener('click', () => { const f = $('stageFrame'), d = f.srcdoc; f.srcdoc = ''; requestAnimationFrame(() => { f.srcdoc = d; }); });
     $('summonBtn').addEventListener('click', () => slot ? summon(upOf(slot.from), slot.from) : summon(head));
 
@@ -4978,7 +4949,7 @@
         if (kept && kept.path === location.pathname) {
           if (kept.draft) { input.value = kept.draft; autoResize(); input.setSelectionRange(kept.caret, kept.caret); if (Array.isArray(kept.events) && kept.events.length) composeRecorder.resume(kept.events); }
           if (Array.isArray(kept.quoting)) { quoting = kept.quoting.filter(q => q && nodes.has(q.id)); autoResize(); }
-          if (kept.staged && nodes.has(kept.staged)) { staged = kept.staged; stageV = kept.stageV || null; stageTab = kept.stageTab || 'page'; render(); }
+          if (kept.staged) { staged = true; stageV = kept.stageV || null; stageTab = kept.stageTab || 'page'; render(); }
           if (kept.slot && nodes.has(kept.slot.from) && settings.xNav) { slot = kept.slot; publishPresence(); render(); }
           requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, kept.y)));
         }
