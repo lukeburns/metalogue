@@ -2902,10 +2902,19 @@
     const stepIn = text => { try { const a = text.indexOf('{'), b = text.lastIndexOf('}'); const o = JSON.parse(text.slice(a, b + 1)); return o && typeof o.do === 'string' ? o : null; } catch { return null; } };
     const NAME = /^[\w-]+\.(html|css|js|json|txt|svg|md)$/;
     // What it is writing, for watching: the words of an answer or the file being written, read out of the unfinished JSON.
+    // What it is writing, as it writes it: for an answer or a file, the words; for anything else, what it is about to do.
     function watching(raw) {
-      const m = raw.match(/"(text|content)"\s*:\s*"((?:[^"\\]|\\.)*)/);
-      if (!m) return '';
-      try { return JSON.parse('"' + m[2].replace(/\\u[0-9a-fA-F]{0,3}$|\\$/, '') + '"'); } catch { return m[2]; }
+      const field = name => {
+        const m = raw.match(new RegExp('"' + name + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)'));
+        if (!m) return null;
+        try { return JSON.parse('"' + m[1].replace(/\\u[0-9a-fA-F]{0,3}$|\\$/, '') + '"'); } catch { return m[1]; }
+      };
+      const act = field('do'), tail = (t, n) => t.length > n ? '…' + t.slice(-n) : t;
+      if (act === 'sub') return 'changing ' + (field('path') ?? '…') + (field('old') !== null ? '\n− ' + tail(field('old'), 300) : '') + (field('new') !== null ? '\n+ ' + tail(field('new'), 300) : '');
+      if (act === 'run') return '$ ' + (field('cmd') ?? '');
+      if (act === 'read') return 'reading ' + (field('path') ?? field('id') ?? '…');
+      if (act === 'write') return (field('path') ? 'writing ' + field('path') + '\n' : '') + (field('content') ?? '');
+      return field('text') ?? field('content') ?? (raw.trim() ? 'thinking…' : '');
     }
     // (`commit`: called with the page as it stands each time a write changes it, and the place it is a new version of, if any.)
     // A command, run: each stage a program in a worker of its own (tools.js), behind a port, as a
@@ -2996,6 +3005,7 @@
       };
       for (let i = 0; i < 12 && !signal?.aborted; i++) {
         let raw;
+        onShow([...did.map(d => '· ' + d), 'thinking…'].join('\n')); // (so that there is always something to see of where it is)
         try { raw = await complete(messages, t => onShow([...did.map(d => '· ' + d), watching(t)].filter(Boolean).join('\n')), ACT_SYSTEM, { constraint: STEP, whole: true, signal }); }
         catch (e) { if (wrote) break; throw e; } // (what it had written is kept)
         const step = stepIn(raw || '');
