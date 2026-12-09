@@ -1665,12 +1665,24 @@
     // The second part of an address is a person (where they stand) or a message (a place in the
     // tree). A message's id is a UUID, which no person's id looks like.
     const isNode = s => /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64})$/.test(s || ''); // (an old id, or an event's)
-    const visitFor = at => isNode(at) ? { node: at } : { who: at, placed: false };
+    const LOCATOR = /^[0-9a-f]{40}$/;
+    const visitFor = at => isNode(at) ? { node: at } : LOCATOR.test(at || '') ? { state: at } : { who: at, placed: false };
     let visit = visitFor(VISIT);
     let identityKnown = false; // until the room confirms who I am, "is this address mine?" can't be answered
 
     function tryVisit() {
       if (!visit) return;
+      if (visit.state) { // a locator: a message and the thread above it as it was being read
+        if (visit.triedAt === nodes.size) return; // (looked for among exactly these messages already)
+        const got = nodes.size ? resolveLocator(visit.state) : null;
+        visit.triedAt = nodes.size;
+        if (!got) return;
+        // (An address this tab wrote itself, come back to on a reload, is where I was, not a visit: I read by my own choices.)
+        let own = false;
+        try { own = (sessionStorage.getItem('dialogue:bar') || '').includes('/' + visit.state); } catch {}
+        if (!own) for (const [p, v] of got.picks) visiting.set(p, v);
+        visit = { node: got.place };
+      }
       if (visit.node) { // an address for one message: stand on it once I hold it
         if (!nodes.has(visit.node)) return;
         const to = canon(visit.node);
@@ -1718,6 +1730,39 @@
       if (at === null) return '';
       return lineage(at).filter(n => { const v = versionsOf(n.id); return v.length > 1 && shown(n.id) !== v[v.length - 1]; })
         .slice(-12).map(n => n.id.slice(0, 12) + '-' + shown(n.id).id.slice(0, 12)).join('_');
+    }
+    // A locator: one name for a message together with the thread above it as it is being read.
+    // It is worked out the way a commit's name is: the hash of the version read at the top of the
+    // thread, then at each message down to this one the hash of what came before with the
+    // version read there. So it names exact words all the way up, and it changes when anything
+    // upstream is read in another version. Nothing is stored for it: a page that holds the
+    // messages finds what a locator names by working locators out until one matches.
+    const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    const linkOf = (h, version) => hex(sha256(new TextEncoder().encode(h + ':' + version))).slice(0, 40);
+    function locatorOf(id) {
+      const x = index(), chain = [], seen = new Set();
+      for (let c = canon(id); c && !seen.has(c); c = x.up ? x.up.get(c) ?? null : upOf(c)) { seen.add(c); chain.push(c); }
+      let h = '';
+      for (const place of chain.reverse()) h = linkOf(h, shown(place).id);
+      return h;
+    }
+    // What a locator names: the message, and the version read at each revised message above it.
+    // (Every way of reading the tree is tried, from the top down, up to a limit; a thread with
+    // very many rewritten messages above it may not be found.)
+    function resolveLocator(want) {
+      const x = index(), kids = id => x.kids.get(id) || [];
+      const stack = kids(null).map(n => ({ place: n.id, h: '', up: null }));
+      let tried = 0;
+      while (stack.length && tried < 150000) {
+        const at = stack.pop();
+        for (const v of versionsOf(at.place)) {
+          tried++;
+          const h = linkOf(at.h, v.id), here = { place: at.place, version: v.id, up: at.up };
+          if (h === want) { const picks = new Map(); for (let c = here; c; c = c.up) if (versionsOf(c.place).length > 1) picks.set(c.place, c.version); return { place: at.place, picks }; }
+          for (const k of kids(at.place)) stack.push({ place: k.id, h, up: here });
+        }
+      }
+      return null;
     }
     // Two kinds of address. The moving kind names a message and nothing else: the thread above
     // it reads as it now stands, for whoever opens it. The fixed kind names a message and a
@@ -1769,7 +1814,7 @@
       // it is. While I move with someone it is theirs, which moves as they do. ("copy invite
       // link" gives my own moving address.)
       // (My own address is the fixed kind, the same as "link" under the message gives: copied from the bar, it opens as I am reading now.)
-      const next = following ? pathOf(following) + QUERY : (cursor ?? head) ? fixedLink(cursor ?? head) : BASE + encodeURIComponent(ROOM) + QUERY;
+      const next = following ? pathOf(following) + QUERY : BASE + encodeURIComponent(ROOM) + ((cursor ?? head) ? '/' + locatorOf(cursor ?? head) : '') + QUERY;
       if (location.pathname + location.search !== next) history.replaceState(null, '', next);
       try { sessionStorage.setItem('dialogue:bar', next); } catch {}
     }
@@ -1802,7 +1847,7 @@
     // /<room>/<id> for a message or a person, /<room>/ for a whole dialogue. Read on any copy of
     // the page, it then opens on that copy. Only my own site's addresses are touched, so no
     // other link can be mistaken for one.
-    const ADDRESS_ID = '(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9A-Za-z]{22})';
+    const ADDRESS_ID = '(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9A-Za-z]{22})';
     function universal(text) {
       const site = (location.origin + BASE).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const mine = new RegExp(site + '([^\\s/?#<>"\'`]*[^\\s/?#<>"\'`.,;:!?)\\]}…])(?:\\/(' + ADDRESS_ID + '))?\\/?(?:\\?[\\w=&%-]*)?(?![\\w/-])', 'g');
@@ -3612,7 +3657,7 @@
         }
         // The address of this message itself, as against "copy invite link", which is where I stand.
         const share = button('link-btn', 'link', async () => {
-          const address = location.origin + fixedLink(node.id);
+          const address = location.origin + BASE + encodeURIComponent(ROOM) + '/' + locatorOf(node.id) + QUERY;
           try { await navigator.clipboard.writeText(address); share.textContent = 'copied'; }
           catch { window.prompt('Link to this message:', address); }
           setTimeout(() => { share.textContent = 'link'; }, 1400);
@@ -4306,6 +4351,12 @@
       return segs.length ? { room: segs[0].trim(), at: segs[1] || null } : { home: true };
     };
     function openRoom(next, { push = true } = {}) {
+      if (!next.home && next.room === ROOM && LOCATOR.test(next.at || '')) { // a locator in the dialogue I am in: go to what it names, read as it says
+        const got = resolveLocator(next.at);
+        if (got) { for (const [p, v] of got.picks) visiting.set(p, v); walk(got.place, { scroll: true }); }
+        else { notice = 'That link names a message, or a reading of the thread above it, that is not in the copy of this dialogue you hold.'; render(); }
+        return;
+      }
       if (!next.home && next.room === ROOM && isNode(next.at)) { // a message in the dialogue I am in: walk there
         if (nodes.has(next.at)) { takeReading(canon(next.at)); walk(canon(next.at), { scroll: true }); }
         else { notice = 'That message is not in the copy of this dialogue you hold.'; render(); }
