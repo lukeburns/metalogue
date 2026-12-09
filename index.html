@@ -1004,7 +1004,7 @@
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: true, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keepOn: [], readBy: 'link', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true, xJoin: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: false, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keepOn: [], readBy: 'link', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true, xJoin: true },
       store.get('dialogue:settings', {})
     );
     // No longer experiments: these are how the page works, and are on whatever was once chosen.
