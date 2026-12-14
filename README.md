@@ -94,4 +94,4 @@ What people write in a room reaches the assistant as conversation, not as instru
 
 ## License
 
-[CC0 1.0](LICENSE). This work is dedicated to the public domain: copy it, change it, and use it for anything, without asking or crediting.
+[0BSD](LICENSE). Copy it, change it, and use it for anything, without asking or crediting. It comes with no warranty.
