@@ -643,6 +643,11 @@
     /* (while a message is being changed in place, the reply box does not ride over the page: in a long message the words being typed would be behind it) */
     body.changing .composer { position: static; }
     /* a dialogue begun as a page: one message written in by whoever has it open, and nowhere to reply */
+    /* a console: nothing of the app is drawn */
+    body.con > *:not(#con) { display: none !important; }
+    #con { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg, Canvas); }
+    #con[hidden] { display: none; }
+    #conFrame { flex: 1; border: 0; width: 100%; background: transparent; }
     body.doc .composer { display: none; }
     body.doc.slotting .composer { display: flex; } /* (an empty place beside a page is where another is begun: it has its box) */
     body.doc .horizon-rule, body.doc #horizon { display: none; } /* (nothing comes after a page) */
@@ -863,6 +868,7 @@
   <section id="front" class="front" aria-label="What is going on" hidden></section>
 
   <div id="tasks" class="tasks" hidden></div>
+  <div id="con" hidden><iframe id="conFrame" sandbox="allow-scripts" title="a console: what the lines of this dialogue make"></iframe></div>
   <aside id="stage" class="stage" hidden>
     <div class="stage-bar"><button type="button" id="stagePrev" class="link-btn" title="the files before this write">‹</button><span id="stageTitle"></span><button type="button" id="stageNext" class="link-btn" title="the files after the next write">›</button><span class="stage-gap"></span><button type="button" id="stageWireBtn" class="link-btn" title="what this page is joined to, and what is passing">wire</button><button type="button" id="stageView" class="link-btn" title="index.html: the page running, or its source">source</button><button type="button" id="stageReload" class="link-btn" title="load the page again from the start">refresh</button><button type="button" id="stageShut" class="link-btn">close</button></div>
     <div id="stageTabs" class="stage-tabs"></div>
@@ -1011,7 +1017,7 @@
     let KEPT_IN_LINK = null; // the relays the address says this room is kept on (see keptOf)
     let AS = ''; // the state an address fixes: the event (by the start of its id) as of which the thread is to be read
     let READING = ''; // which versions of revised messages the address asks to be read (see readingOf)
-    let DOC_IN_LINK = false;
+    let DOC_IN_LINK = false, CON_IN_LINK = false;
     let { ROOM, BASE, QUERY, VISIT, HOME } = (() => {
       const url = new URL(location.href);
       const last = url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
@@ -1031,6 +1037,8 @@
       url.searchParams.delete('as');
       DOC_IN_LINK = url.searchParams.has('doc');
       url.searchParams.delete('doc');
+      CON_IN_LINK = url.searchParams.has('js');
+      url.searchParams.delete('js');
       KEPT_IN_LINK = url.searchParams.get('kept');
       url.searchParams.delete('kept');
       url.searchParams.delete('room');
@@ -1342,6 +1350,138 @@
     const isDoc = () => pagesKnown().includes(ROOM);
     const markDoc = room => { if (!pagesKnown().includes(room)) store.set('dialogue:pages', [...pagesKnown(), room].slice(-400)); };
     if (DOC_IN_LINK && !HOME) markDoc(ROOM);
+    // A blank page: a dialogue with no face. Nothing is drawn; it is worked on from the browser's own
+    // console, through `room` (see the stand-in below). Each thing done there is an ordinary message
+    // in the room, a line of JavaScript, and the lines of the thread,
+    // run in order in a sealed frame, make one object, `room`, which is therefore the same for
+    // everyone who holds the same messages. (A trial. The frame is handed nothing of the app: no
+    // keys, no acts. What `room.view()` returns is drawn above the lines.)
+    const consKnown = () => store.get('dialogue:consoles', []);
+    const isCon = () => consKnown().includes(ROOM);
+    const markCon = room => { if (!consKnown().includes(room)) store.set('dialogue:consoles', [...consKnown(), room].slice(-400)); };
+    if (CON_IN_LINK && !HOME) markCon(ROOM);
+    let conPlain = false; // (for this sitting: read the console's room as an ordinary dialogue)
+    function beginCon() {
+      if (!(HOME && !nodes.size)) return;
+      markCon(ROOM);
+      const node = append(null, '// a blank page: one object, `room`, shared by everyone here', me);
+      composeRecorder.start();
+      walk(node.id);
+    }
+    const CON_PAGE = `<!doctype html><meta charset="utf-8"><style>
+      :root{color-scheme:light dark}
+    </style><div id="view"></div><script>
+    var room = {};
+    (function () {
+      const view = document.getElementById('view');
+      const show = v => { try { return typeof v === 'function' ? v.toString() : typeof v === 'string' ? v : (JSON.stringify(v, (k, x) => typeof x === 'function' ? 'ƒ ' + (x.name || '') : x, 1) ?? String(v)); } catch (e) { return String(v); } };
+      let running = '';
+      const put = (cls, text) => parent.postMessage({ con: 'said', kind: cls, text, of: running }, '*'); // (nothing is drawn here: it is said in the browser's console)
+      console.log = (...a) => put('out', a.map(show).join(' '));
+      const draw = () => {
+        if (typeof room.view !== 'function') { view.replaceChildren(); return; }
+        try { const v = room.view(); if (v instanceof Node) view.replaceChildren(v); else view.innerHTML = v == null ? '' : String(v); } catch (e) { view.textContent = 'view: ' + e; }
+      };
+      addEventListener('message', e => {
+        const d = e.data;
+        if (!d || !Array.isArray(d.run)) return;
+        for (const text of d.run) {
+          running = text;
+          put('in', text);
+          try { const r = (0, eval)(text); if (r !== undefined) put('out', show(r)); parent.postMessage({ con: 'ran', of: text, ok: true, value: snap(r, 0, new Set()) }, '*'); }
+          catch (err) { put('err', String(err)); parent.postMessage({ con: 'ran', of: text, ok: false, value: String(err) }, '*'); }
+        }
+        draw();
+        parent.postMessage({ con: 'state', state: snap(room, 0, new Set()) }, '*');
+      });
+      // (what the object holds, as something that can be sent: a function goes as its text)
+      const snap = (v, d, seen) => {
+        if (typeof v === 'function') return { $f: v.toString() };
+        if (v === null || typeof v !== 'object') return typeof v === 'bigint' || typeof v === 'symbol' ? String(v) : v;
+        if (d > 6 || seen.has(v) || v instanceof Node) return String(v);
+        seen.add(v);
+        const out = Array.isArray(v) ? [] : {};
+        for (const k of Object.keys(v)) out[k] = snap(v[k], d + 1, seen);
+        seen.delete(v);
+        return out;
+      };
+      parent.postMessage({ con: 'ready' }, '*');
+    })();
+    <\/script>`;
+    let conRan = null; // the lines the frame has run, in order; null while it is not ready
+    function drawCon() {
+      const on = isCon() && nodes.size > 0 && !conPlain, box = $('con'), frame = $('conFrame');
+      document.body.classList.toggle('con', on);
+      box.hidden = !on;
+      if (!on) { if (frame.srcdoc) { frame.removeAttribute('srcdoc'); conRan = null; } return; }
+      conTell();
+      if (!frame.srcdoc) { conRan = null; frame.srcdoc = CON_PAGE; return; } // (it says when it is ready, and I am called again)
+      if (conRan === null) return;
+      // (the thread I am on, each message as it was last revised: a shared object is not read by my own choice of versions)
+      const lines = lineage(head).filter(n => !isMark(n)).map(n => { const v = versionsOf(n.id); return v[v.length - 1].content; });
+      if (lines.length >= conRan.length && conRan.every((l, i) => l === lines[i])) {
+        const more = lines.slice(conRan.length);
+        if (more.length) { frame.contentWindow.postMessage({ run: more }, '*'); conRan = lines; }
+      } else { conRan = null; frame.srcdoc = CON_PAGE; } // (the thread is no longer what was run with more after it: begin the object again)
+    }
+    window.addEventListener('message', e => {
+      if (e.source !== $('conFrame').contentWindow || !e.data) return;
+      if (e.data.con === 'ready') { conRan = []; drawCon(); }
+      if (e.data.con === 'state') conMirror = e.data.state || {};
+      // (what I entered from this console the browser has already shown me, with what it gave: only its errors are news)
+      if (e.data.con === 'said' && e.data.kind !== 'err' && conMine.includes(e.data.of)) return;
+      if (e.data.con === 'said' && conWaits.get(e.data.of)?.length) return; // (a call I am waiting on: its promise says it, error included)
+      if (e.data.con === 'state') conMine.length = 0;
+      if (e.data.con === 'ran') { const w = conWaits.get(e.data.of)?.shift(); if (w) e.data.ok ? w.yes(e.data.value) : w.no(new Error(e.data.value)); return; }
+      if (e.data.con === 'said') { const t = String(e.data.text); e.data.kind === 'err' ? console.error(t) : e.data.kind === 'in' ? console.log('%c› ' + t, 'color:gray') : console.log(t); }
+    });
+    // The same object from the browser's own console. The object lives in the sealed frame, so what
+    // the console is handed is a stand-in: reading it reads what the frame last said the object holds,
+    // and setting, deleting or calling on it enters a line, exactly as typing that line would.
+    let conMirror = {};
+    const conMine = []; // lines entered from this console and not yet run
+    const conWaits = new Map(); // a line -> those waiting to hear what it gave
+    function conEnter(text, shown) { // (shown: the browser's console has already shown me this and what it gives)
+      text = String(text).trim();
+      if (!text || !isCon() || conPlain) return;
+      if (settings.xRoom && (isRetired(head) || locked(head))) return;
+      if (shown) conMine.push(text);
+      const node = append(head, text, me, {});
+      walk(node.id);
+    }
+    const conSrc = v => typeof v === 'function' ? v.toString() : v === undefined ? 'undefined' : JSON.stringify(v);
+    const conAcc = (path, k) => path + (/^[A-Za-z_$][\w$]*$/.test(k) ? '.' + k : '[' + JSON.stringify(k) + ']');
+    function conStand(path, at) {
+      const isFn = at && typeof at === 'object' && typeof at.$f === 'string';
+      const target = isFn ? function () {} : Array.isArray(at) ? [...at] : { ...at };
+      if (isFn) target.toString = () => at.$f;
+      return new Proxy(target, {
+        get(t, k) {
+          if (typeof k === 'symbol' || isFn) return t[k];
+          const v = t[k];
+          return v && typeof v === 'object' ? conStand(conAcc(path, k), v) : v;
+        },
+        set(t, k, v) { if (typeof k === 'symbol') return false; conEnter(conAcc(path, k) + ' = ' + conSrc(v), true); return true; },
+        deleteProperty(t, k) { if (typeof k === 'symbol') return false; conEnter('delete ' + conAcc(path, k), true); return true; },
+        // (a call is answered later, by the frame: what comes back at once is a promise of what it gives, so `await room.f()` reads as the one call it is)
+        apply(t, self, args) {
+          const line = path + '(' + args.map(conSrc).join(', ') + ')';
+          return new Promise((yes, no) => {
+            if (!conWaits.has(line)) conWaits.set(line, []);
+            conWaits.get(line).push({ yes, no });
+            conEnter(line, true);
+            setTimeout(() => no(new Error('no answer from the room')), 10000);
+          });
+        },
+      });
+    }
+    Object.defineProperty(window, 'room', { configurable: true, get: () => document.body.classList.contains('con') ? conStand('room', conMirror) : undefined });
+    window.js = text => conEnter(text); // (any line at all, from the browser's console)
+    // (the two ways out of a blank page, since nothing on it can be clicked)
+    window.metalogue = { home: () => openRoom({ home: true }), dialogue: () => { if (isCon()) { conPlain = true; render(); } }, blank: () => { conPlain = false; render(); } };
+    let conToldFor = null;
+    const conTell = () => { if (conToldFor === ROOM) return; conToldFor = ROOM; console.info('%cmetalogue: a blank page. One object, room, shared by everyone here: set, delete or call on it and that is said in the dialogue (a call gives a promise: await room.f()). js("…") enters any line. room.view = () => html draws the page. metalogue.dialogue() reads it as messages, metalogue.home() leaves.', 'color:gray'); };
+
     function beginDoc() {
       if (!(HOME && !nodes.size)) return;
       const typed = input.value.trim(), content = typed || 'Untitled';
@@ -3029,7 +3169,7 @@
 
     // Being followed: a private room, named by a secret only my assistant was given, in which
     // this page says which dialogue it has open. The assistant listens there and comes along.
-    const myAddress = () => location.origin + BASE + encodeURIComponent(ROOM) + (me ? '/' + encodeURIComponent(me) : '') + (isDoc() ? '?doc' : '');
+    const myAddress = () => location.origin + BASE + encodeURIComponent(ROOM) + (me ? '/' + encodeURIComponent(me) : '') + (isDoc() ? '?doc' : isCon() ? '?js' : '');
     // The line to hand an assistant: a follow link when I am bringing it along, else this room.
     function syncAsk() {
       $('s_followHint').hidden = !settings.follow;
@@ -4760,6 +4900,7 @@
       }
       document.body.classList.toggle('changing', !!editing);
       document.body.classList.toggle('doc', isDoc() && nodes.size > 0);
+      drawCon();
       // (where my thread ends in a message gathered into another, I am reading the one that gathered it)
       if (cursor === null && head !== null && !slot) { const p = lineage(head); if (p.length && p[p.length - 1].id !== head) cursor = p[p.length - 1].id; }
       syncAddress();
@@ -5476,7 +5617,7 @@
     addEventListener('scroll', () => { quoteBtn.hidden = true; }, { passive: true });
     function reply() {
       const content = input.value.trim();
-      if (!content) return input.focus();
+      if (!content) return HOME && !nodes.size ? beginCon() : input.focus(); // (Enter on nothing, in a new dialogue: a console)
       if (!slot && settings.xRoom && (isRetired(head) || joinedBelow(head).length)) return;
       if (!slot && locked(head)) return;
       const recorded = takeTrace(composeRecorder);
@@ -5948,6 +6089,7 @@
       HOME = !!next.home;
       ROOM = HOME ? Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 6) : next.room;
       VISIT = HOME ? null : next.at || null;
+      conPlain = false;
       TREE_KEY = `dialogue:tree:${ROOM}`;
       loadTree();
       loadOpen();
