@@ -2023,8 +2023,8 @@
       if (a < 0 || c < 0) return [];
       return path.slice(Math.min(a, c), Math.max(a, c) + 1).map(n => n.id);
     }
-    function pick(place) { // stretch the selection to this message
-      if (anchor === null) anchor = cursor ?? head;
+    function pick(place) { // with nothing selected, select this one message; with a selection, stretch it to this message
+      if (anchor === null) anchor = place;
       look(place, false, true);
     }
     // Whether a run beginning at this message is mine to move: as for retiring the stretch it is in.
@@ -2051,9 +2051,11 @@
       sizeEditor();
       editor.setSelectionRange(text.length, text.length);
     }
-    function placeCarried() {
-      const to = cursor ?? head;
-      if (!carrying || to === null) return;
+    function placeCarried(beside) { // beneath the message I am reading, or beside it: leaving from the message it follows
+      // (Stepped aside to the empty place beside a message, that place is where it goes: beside that message.)
+      const here = slot ? slot.from : cursor ?? head, to = beside === true || slot ? upOf(here) : here;
+      if (!carrying || to === null || to === undefined) return;
+      slot = null;
       const { first, last } = carrying;
       carrying = null;
       append(head, 'Moved.', me, { move: first, upto: last, to });
@@ -5262,11 +5264,21 @@
       carry.replaceChildren();
       const run = picked();
       if (carrying && settings.xSelect) {
-        const n = carried.size, here = cursor ?? head, ok = here !== null && !carried.has(here);
-        carry.append(el('span', '', `Carrying ${n} message${n === 1 ? '' : 's'}. Go to the message ${n === 1 ? 'it' : 'they'} should leave from. `));
-        const put = button('link-btn', 'place here', placeCarried);
+        const n = carried.size, here = slot ? slot.from : cursor ?? head, ok = here !== null && !carried.has(here);
+        carry.append(el('span', '', `Carrying ${n} message${n === 1 ? '' : 's'}. Go to a message and place ${n === 1 ? 'it' : 'them'} `));
+        const put = button('link-btn', 'beneath it', () => placeCarried(false));
+        put.title = 'as a reply to the message you are reading: a branch leaving from it';
         put.disabled = !ok;
-        carry.append(put, button('link-btn', 'cancel', () => { carrying = null; render(); }));
+        const above = here !== null ? upOf(here) : null;
+        const side = button('link-btn', 'beside it', () => placeCarried(true));
+        side.title = 'as another reply to the message this one follows: the two then leave from the same place';
+        side.disabled = !ok || above === null || above === undefined || carried.has(above);
+        if (slot) { // standing in the empty place beside a message: one answer, here
+          const hereBtn = button('link-btn', 'place here', () => placeCarried(true));
+          hereBtn.title = 'in this empty place: beside the message you stepped away from';
+          hereBtn.disabled = side.disabled;
+          carry.replaceChildren(el('span', '', `Carrying ${n} message${n === 1 ? '' : 's'}. `), hereBtn, el('span', '', ' '), button('link-btn', 'cancel', () => { carrying = null; render(); }));
+        } else carry.append(put, el('span', '', ' or '), side, el('span', '', '. '), button('link-btn', 'cancel', () => { carrying = null; render(); }));
       } else if (run.length && anchor !== null) {
         carry.append(el('span', '', `${run.length} message${run.length === 1 ? '' : 's'} selected. `));
         if (settings.xRoom && mayMove(run[0])) carry.append(button('link-btn', 'move', () => { carrying = { first: run[0], last: run[run.length - 1] }; anchor = null; render(); }));
