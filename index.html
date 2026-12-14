@@ -88,7 +88,7 @@
     /* ==================== THE MAP ==================== */
     /* The whole tree, small, at the right edge: the path I am reading drawn heavier, everyone's
        marks where they stand. A point is a message; clicking one walks there. */
-    .map { position: fixed; top: 3.4rem; right: 0.9rem; z-index: 4; max-height: calc(100vh - 9rem); max-width: 200px; overflow: auto; scrollbar-width: none; }
+    .map { position: fixed; top: 3.4rem; right: 0.9rem; z-index: 4; max-height: calc(100vh - 9rem); max-width: max(200px, calc((100vw - 600px) / 2 - 36px)); overflow: auto; scrollbar-width: none; }
     .map::-webkit-scrollbar { display: none; }
     .map svg { display: block; overflow: visible; }
     .map .edge { fill: none; stroke: var(--muted); stroke-width: 1; opacity: 0.4; }
@@ -186,7 +186,7 @@
     /* authors in colour: the point is its writer's; on my path it is full and larger, off it paler; where I am keeps the pink, as a ring */
     .map .by-author .pt { fill: var(--a); opacity: 0.5; }
     .map .by-author .pt.on { fill: var(--a); opacity: 1; }
-    .map .by-author .pt.new { fill: var(--a); opacity: 1; stroke: var(--ink); stroke-width: 1; }
+    .map .by-author .pt.new { fill: var(--a); opacity: 1; stroke: var(--ink); stroke-width: 0.7; stroke-opacity: 0.35; } /* (not yet read: at full strength though off my path, with a faint edge; a heavy edge swallowed a thin bar and read as black) */
     .map .by-author .pt.here { fill: var(--a); opacity: 1; stroke: var(--now); stroke-width: 1.8; }
     .map .by-author g.gone .pt { fill: var(--bg); stroke: var(--a); opacity: 0.6; }
     .map .by-author g.gone .pt.on { fill: var(--bg); stroke: var(--a); opacity: 1; }
@@ -376,6 +376,9 @@
     }
     .scrub-played { position: absolute; left: 0; top: 6px; height: 1px; width: 0; background: var(--now); opacity: 0.45; }
     .scrub-head { position: absolute; top: 2px; width: 2px; height: 9px; margin-left: -1px; background: var(--now); }
+    .node-controls:not(.live) .scrub-latest { display: none; }
+    .scrub-tick { position: absolute; top: 3px; width: 1px; height: 7px; background: var(--muted); pointer-events: none; }
+    .scrub-tick[hidden] { display: none; }
     .node-controls:not(.live) .scrub-played,
     .node-controls:not(.live) .scrub-head { visibility: hidden; }
 
@@ -433,6 +436,13 @@
       animation: blink 1.06s step-end infinite;
     }
     @keyframes blink { 50% { opacity: 0; } }
+    /* written together: whose hand a letter came from is a line under it in their colour */
+    .hand { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.22em; }
+    .open-mark { color: var(--now); }
+    /* (others' carets while I write in the same text: the same words laid over the box, unseen, with the carets among them) */
+    .edit-wrap { position: relative; }
+    .edit-carets { position: absolute; inset: 0; pointer-events: none; color: transparent; font-family: var(--font-serif); font-size: 1.125rem; line-height: 1.72; white-space: pre-wrap; word-wrap: break-word; overflow: hidden; padding: 2px; }
+    .edit-carets .caret { animation: none; opacity: 0.85; }
 
     .edit-area {
       display: block;
@@ -507,6 +517,10 @@
     .side-btn > span::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; border-left: 1.5px solid var(--muted); }
     .side-btn:hover > span, .side-btn:hover > span::after { border-color: var(--ink); }
     .room { padding-left: 2.9rem; }
+    .room-title { flex: 1 1 8rem; min-width: 0; max-width: 28rem; background: none; border: none; outline: none; text-align: center; font: inherit; font-family: var(--font-sans); font-size: 0.8rem; color: var(--soft); padding: 0.2rem 0.4rem; border-radius: 4px; text-overflow: ellipsis; }
+    .room-title::placeholder { color: var(--muted); opacity: 0.6; }
+    .room-title:hover, .room-title:focus { color: var(--ink); background: var(--field); }
+    .room-title[hidden] { display: none; }
     .side {
       position: fixed; top: 0; bottom: 0; left: 0; z-index: 7;
       width: 264px; padding: 3rem 0.6rem 0.7rem;
@@ -554,6 +568,7 @@
       body { transition: padding-left 0.2s ease; }
       body.side-open { padding-left: 264px; }
       body.side-open .room { left: 264px; padding-left: 1.1rem; }
+      body.side-open:not(.doc) .map { max-width: max(200px, calc((100vw - 264px - 600px) / 2 - 36px)); }
     }
 
     /* someone beside me, writing */
@@ -627,6 +642,32 @@
 
     /* (while a message is being changed in place, the reply box does not ride over the page: in a long message the words being typed would be behind it) */
     body.changing .composer { position: static; }
+    /* a dialogue begun as a page: one message written in by whoever has it open, and nowhere to reply */
+    body.doc .composer { display: none; }
+    body.doc.slotting .composer { display: flex; } /* (an empty place beside a page is where another is begun: it has its box) */
+    body.doc .horizon-rule, body.doc #horizon { display: none; } /* (nothing comes after a page) */
+    body.doc:not(.alt-held) .nav-side:not(.ver) { display: none; } /* (what stands beside a page is shown only while Alt is held) */
+    body.doc main { max-width: 780px; }
+    body.doc.side-open .map { left: calc(264px + 0.9rem); }
+    body.doc .map { left: 0.9rem; right: 0.9rem; max-width: none; max-height: 4.5rem; } /* (a trial: a page's map runs across the top, where its many forks have room) */
+    body.doc main { padding-top: 7rem; } /* (a page is wider than a column of talk) */
+    body.doc article.node { display: flex; flex-direction: column; }
+    body.doc article.node > .node-controls { order: -1; margin-bottom: 0.6rem; } /* (a page's tools are above it, where a page's are) */
+    body.doc .edit-area, body.doc .edit-carets, body.doc .node-text { min-height: 40vh; } /* (read or written, a page is the same size) */
+
+    /* the front: under the box of a new dialogue, what there is to go to, the live first */
+    .front { max-width: 600px; margin: -11vh auto 0; padding: 0 1.5rem 6rem; }
+    .front h4 { margin: 0 0 0.9rem; font-size: 0.68rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+    .front-row { position: relative; border-top: 1px solid var(--hairline); }
+    .front-card { display: block; padding: 0.95rem 2.2rem 1rem 0; color: inherit; text-decoration: none; }
+    .front-meta { display: flex; align-items: center; gap: 0.45rem; font-size: 0.72rem; color: var(--muted); }
+    .front-meta .live { width: 6px; height: 6px; border-radius: 50%; background: var(--now); }
+    .front-title { margin-top: 0.25rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .front-snip { margin-top: 0.2rem; color: var(--soft); font-size: 0.92em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+    .front-card:hover .front-title { text-decoration: underline; text-underline-offset: 3px; }
+    .front-pin { position: absolute; top: 0.8rem; right: 0; padding: 0.2rem 0.3rem; background: none; border: 0; font: inherit; font-size: 0.72rem; color: var(--muted); cursor: pointer; opacity: 0; }
+    .front-row:hover .front-pin, .front-pin:focus-visible, .front-pin.on { opacity: 1; }
+    .front-pin.on { color: var(--now); }
 
     /* a dialogue not yet begun: only the box, in the middle of the page */
     body.fresh main { justify-content: center; padding-top: 0; padding-bottom: 14vh; }
@@ -767,6 +808,7 @@
   </aside>
   <header class="room">
     <div id="people" class="room-people"></div>
+    <input id="roomTitle" class="room-title" type="text" maxlength="80" spellcheck="false" autocomplete="off" aria-label="What I call this dialogue" title="what you call this: kept in this browser, shown in your list, told to no one but an assistant that follows you" hidden />
     <div class="room-actions">
       <button type="button" id="copyBtn" class="link-btn">copy invite link</button>
     </div>
@@ -794,6 +836,9 @@
           <label title="encrypted under the dialogue's address: whoever has the link can read it, and nobody else, wherever it is kept"><input type="radio" name="keepWho" id="keepLink" checked /> <span>Anyone with the link</span></label>
           <label id="keepMineRow" title="a room of your own: its key is in no link, so the link opens nothing. With your assistant ticked below, it is given the key"><input type="radio" name="keepWho" id="keepMine" /> <span>Only me</span><span class="state" id="keepMineState"></span></label>
           <label class="unbuilt"><input type="radio" name="keepWho" disabled /> <span>Only people I name</span><span class="state">soon</span></label>
+          <h4>Written by</h4>
+          <label id="keepAnyRow" title="anyone who can read it can write in it: reply, revise, write in a page"><input type="radio" name="keepHands" id="keepAny" checked /> <span>Anyone who can read</span></label>
+          <label id="keepSoleRow" title="from where you stand on, only what you write is read (and what your assistant writes): every reader's page leaves out replies and changes from other hands. Anyone can still begin a branch of their own, which is theirs. It is said in the dialogue, signed by you, and can be opened again from any later point."><input type="radio" name="keepHands" id="keepSole" /> <span>Only me</span><span class="state" id="keepSoleState"></span></label>
           <h4>With</h4>
           <label id="keepAssistRow" title="ticked: an assistant that follows you is told of this dialogue and comes in, and is given the key if it is private. Unticked: it is not told of it at all. Once it has read a dialogue, unticking only stops it being brought there again."><input type="checkbox" id="keepAssist" checked /> <span>My assistant</span><span class="state" id="keepAssistState"></span></label>
           <h4>Kept in</h4>
@@ -804,6 +849,7 @@
       </div>
       <div class="composer-footer">
         <span id="notice" class="notice"></span>
+        <button type="button" id="toPageBtn" class="link-btn" hidden title="read and write this as a page: its one message becomes the page, written in place, with a play line and forks beside it. Nothing in it changes; it is how this browser shows it.">make this a page</button>
         <button type="button" id="retireBtn" class="link-btn" hidden title="close this branch: nothing more is written into it, and it is set aside at the right of the map. It can be reopened. Leaves no message. · ⌘⌫ when the reply box is empty">retire this branch</button>
         <button type="button" id="joinBtn" class="link-btn" hidden title="bring another line to meet this one: choose it, then write the message where they meet. Or ⌘-click a line on the map. · ⌘J">join…</button>
         <button type="button" id="stopBtn" class="link-btn" hidden title="stop my AI where it is, and tell an assistant I brought to leave what it is doing here">stop</button>
@@ -813,6 +859,8 @@
       </div>
     </section>
   </main>
+
+  <section id="front" class="front" aria-label="What is going on" hidden></section>
 
   <div id="tasks" class="tasks" hidden></div>
   <aside id="stage" class="stage" hidden>
@@ -914,13 +962,15 @@
     import { finalText } from './trace/record.js';
     import { createScrubber } from './trace/scrubber.js';
     import { signNode, check, keyOf, wellSigned } from './sign.mjs';
-    import { read, headsOf, knowing } from './reading.mjs';
+    import { read, headsOf, knowing, isMark } from './reading.mjs';
     import { shapesFor, clipOf, pointsOf } from './shapes.mjs';
     import { eventOf, nodeOf, isEvent, E, KIND } from './event.mjs';
     import { userIdOf } from './sign.mjs';
     import { roomKeys, hold } from './hold.mjs';
     import * as nip44 from './nip44.mjs';
-    import { sha256 } from './event.mjs';
+    import { sha256, bare } from './event.mjs';
+    import { createSession, batchOf, looseBatch, readBatch, editsOf, holderOf, SEED } from './together.mjs';
+    import { createText } from './open.mjs';
     import { ScopedVfs } from './vendor/ix/scoped-vfs.js';
     import { LogVfs } from './vendor/ix/log-vfs.js';
     import { Kernel } from './vendor/ix/kernel.js';
@@ -961,6 +1011,7 @@
     let KEPT_IN_LINK = null; // the relays the address says this room is kept on (see keptOf)
     let AS = ''; // the state an address fixes: the event (by the start of its id) as of which the thread is to be read
     let READING = ''; // which versions of revised messages the address asks to be read (see readingOf)
+    let DOC_IN_LINK = false;
     let { ROOM, BASE, QUERY, VISIT, HOME } = (() => {
       const url = new URL(location.href);
       const last = url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
@@ -978,6 +1029,8 @@
       // (Known by this tab having written that very address itself, last.)
       try { const own = sessionStorage.getItem('dialogue:bar') || ''; if (AS && at && own.includes('/' + encodeURIComponent(at)) && new URLSearchParams(own.split('?')[1] || '').get('as') === AS) AS = READING = ''; } catch {}
       url.searchParams.delete('as');
+      DOC_IN_LINK = url.searchParams.has('doc');
+      url.searchParams.delete('doc');
       KEPT_IN_LINK = url.searchParams.get('kept');
       url.searchParams.delete('kept');
       url.searchParams.delete('room');
@@ -996,18 +1049,84 @@
     const relayList = text => String(text || '').split(/[\s,]+/).filter(u => /^wss?:\/\/[^\s?#]+$/.test(u)).slice(0, 6);
     window.addEventListener('hashchange', () => { if (location.hash.length > 1) location.reload(); });
 
+    // Where this browser keeps things. Small things (settings, names, keys) stay in localStorage,
+    // which every tab reads afresh. The large ones (each dialogue's messages, the edits made in
+    // place, drafts) are kept in IndexedDB: localStorage holds about 5 MB for a site, and a few
+    // long dialogues fill it, after which nothing more was saved. They are read once into memory
+    // when the page opens, so the rest of the page still asks and is answered at once; a change is
+    // written through shortly after, and told to my other tabs so theirs do not go stale.
     const store = {
+      big: key => key.startsWith('dialogue:tree:') || key.startsWith('dialogue:open:') || key === 'dialogue:mydrafts',
+      held: new Map(),    // key -> JSON, for the large ones
+      db: null, dirty: new Map(), timer: 0, failed: null,
+      raw(key) { return this.db && this.big(key) ? this.held.get(key) ?? null : localStorage.getItem(key); },
       get(key, fallback) {
-        try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+        try { return JSON.parse(this.raw(key)) ?? fallback; } catch { return fallback; }
       },
+      has(key) { return this.raw(key) !== null; },
+      keys() { return [...new Set([...(this.db ? this.held.keys() : []), ...Object.keys(localStorage)])]; },
       set(key, value) {
-        try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+        if (this.db && this.big(key)) {
+          const json = JSON.stringify(value);
+          this.held.set(key, json);
+          this.dirty.set(key, json);
+          try { this.tell?.postMessage({ key, json }); } catch {}
+          if (!this.timer) this.timer = setTimeout(() => this.flush(), 120);
+          return;
+        }
+        try { localStorage.setItem(key, JSON.stringify(value)); if (this.failed === key) this.failed = null; }
+        catch { this.failed = key; try { this.warn(); } catch {} } // (most often: this browser's room for the site is full)
+      },
+      remove(key) {
+        if (this.db && this.big(key)) { this.held.delete(key); this.dirty.set(key, null); try { this.tell?.postMessage({ key, json: null }); } catch {} if (!this.timer) this.timer = setTimeout(() => this.flush(), 120); }
+        try { localStorage.removeItem(key); } catch {}
+      },
+      flush() {
+        clearTimeout(this.timer); this.timer = 0;
+        if (!this.db || !this.dirty.size) return;
+        const todo = [...this.dirty]; this.dirty.clear();
+        try {
+          const tx = this.db.transaction('kv', 'readwrite'), os = tx.objectStore('kv');
+          for (const [k, json] of todo) json === null ? os.delete(k) : os.put(json, k);
+          tx.onerror = tx.onabort = () => { for (const [k, json] of todo) if (!this.dirty.has(k)) this.dirty.set(k, json); this.failed = todo[0][0]; try { this.warn(); } catch {} };
+        } catch { for (const [k, json] of todo) if (!this.dirty.has(k)) this.dirty.set(k, json); this.failed = todo[0][0]; try { this.warn(); } catch {} }
+      },
+      // Opened once, before anything is read. What localStorage holds of the large kind is moved
+      // across, and taken out of localStorage only once it is safely written.
+      async open() {
+        try {
+          const db = await new Promise((ok, no) => { const r = indexedDB.open('metalogue', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => no(r.error); setTimeout(() => no(new Error('slow')), 8000); });
+          await new Promise((ok, no) => { const tx = db.transaction('kv'), os = tx.objectStore('kv'), c = os.openCursor(); c.onsuccess = () => { const cur = c.result; if (cur) { if (typeof cur.value === 'string') this.held.set(cur.key, cur.value); cur.continue(); } }; tx.oncomplete = ok; tx.onerror = tx.onabort = () => no(tx.error); });
+          const move = Object.keys(localStorage).filter(k => this.big(k));
+          const fresh = move.filter(k => !this.held.has(k));
+          if (fresh.length) await new Promise((ok, no) => { const tx = db.transaction('kv', 'readwrite'), os = tx.objectStore('kv'); for (const k of fresh) os.put(localStorage.getItem(k), k); tx.oncomplete = ok; tx.onerror = tx.onabort = () => no(tx.error); });
+          for (const k of fresh) this.held.set(k, localStorage.getItem(k));
+          for (const k of move) localStorage.removeItem(k); // (written and read back into memory: the room is given back)
+          this.db = db;
+          try { navigator.storage?.persist?.(); } catch {} // (ask that the browser not clear it when short of room)
+          try { this.tell = new BroadcastChannel('metalogue-store'); this.tell.onmessage = e => { const { key, json } = e.data || {}; if (typeof key !== 'string' || !this.big(key) || this.dirty.has(key)) return; if (json === null) this.held.delete(key); else if (typeof json === 'string') this.held.set(key, json); }; } catch {}
+          addEventListener('pagehide', () => this.flush());
+          document.addEventListener('visibilitychange', () => { if (document.hidden) this.flush(); });
+        } catch { this.db = null; } // (no IndexedDB here: as before, in localStorage)
+      },
+      // Said once, plainly, when something could not be saved: before, it failed without a word,
+      // and what was written was gone on the next reload.
+      warn() {
+        if (document.getElementById('storeFull')) return;
+        const mb = n => (n / 1048576).toFixed(1) + ' MB';
+        const bar = document.createElement('div');
+        bar.id = 'storeFull';
+        bar.style.cssText = 'position:fixed;left:50%;top:0.6rem;transform:translateX(-50%);z-index:50;max-width:min(40rem,92vw);padding:0.55rem 0.8rem;background:var(--field);border:1px solid var(--now);border-radius:8px;font-size:0.8rem;color:var(--ink)';
+        bar.textContent = `This browser could not save what you just did (${this.keys().length} things held, ${mb(this.keys().reduce((n, k) => n + (this.raw(k) || '').length, 0))}). What you write still reaches others who are here, but is not kept in this browser and may be gone on reload. `;
+        const x = document.createElement('button'); x.className = 'link-btn'; x.textContent = 'dismiss'; x.onclick = () => bar.remove(); bar.append(x);
+        document.body.append(bar);
       },
     };
+    await store.open();
     let TREE_KEY = `dialogue:tree:${ROOM}`;
 
     const settings = Object.assign(
-      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: false, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keepOn: [], readBy: 'link', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true, xJoin: true },
+      { kind: '', base: '', key: '', model: '', system: DEFAULT_SYSTEM, auto: true, lend: false, trace: true, live: true, theme: '', follow: false, followKey: '', relays: '', keepOn: [], readBy: 'link', xMap: true, xBeside: true, xRoom: true, xQuote: true, xNav: true, xAltMap: true, xSelect: true, xAuthor: true, xBars: true, xHead: true, xFind: true, xAsk: true, xHome: true, xJoin: true, xLive: true },
       store.get('dialogue:settings', {})
     );
     // No longer experiments: these are how the page works, and are on whatever was once chosen.
@@ -1020,6 +1139,12 @@
     let theirRead = null; // while following: place -> the version the person I follow is reading there, where it is not the newest
     const visiting = new Map(); // place -> the version a fixed link I opened shows there; for this visit, over my own choices and not in place of them
     let ix = null; // derived view of the tree, rebuilt after it grows
+    // Who writes (see reading.mjs): whether what I write at a message, or under it, would be read.
+    const locked = id => { try { return id != null && nodes.has(id) && !index().mayWrite(me, id); } catch { return false; } };
+    let soleWanted = false; // chosen for a dialogue not yet begun: said as soon as it has a first message
+    // Branches I have hidden: for me alone, kept in this browser (see reading.mjs).
+    const hiddenAll = store.get('dialogue:hidden', {}); // room -> [first message of each stretch I hid]
+    const myHidden = () => hiddenAll[ROOM] || [];
     let head = null;
     let shiftHeld = false, shiftTimer = null;
     const cameBy = []; // where I stood in each branch I have been in, in the order I came through them (not kept across a reload)
@@ -1049,6 +1174,7 @@
       proving = false;
       if (prove.again) { prove.again = false; return prove(); }
       if (found) ix = null; // (what a vouching mark is worth depends on its signature)
+      if (found && [...nodes.values()].some(n => n.writers !== undefined)) { try { reopenTexts(); } catch {} }
       if (found && typeof render === 'function') { try { render(); } catch {} }
     }
     // My own key: the one the connection keeps for this browser, read from where it keeps it.
@@ -1208,6 +1334,343 @@
     let me = store.get('dialogue:localId', null) || crypto.randomUUID();
     store.set('dialogue:localId', me);
 
+    // ───────────────────────── a page ─────────────────────────
+    // A dialogue begun as a page (Cmd+Enter where a new one is begun) is one message, written in
+    // by whoever has it open, with no replying: the box at the foot is put away. It is a way of
+    // showing a room, kept by each browser for the rooms it was told are pages (its invitation says so).
+    const pagesKnown = () => store.get('dialogue:pages', []);
+    const isDoc = () => pagesKnown().includes(ROOM);
+    const markDoc = room => { if (!pagesKnown().includes(room)) store.set('dialogue:pages', [...pagesKnown(), room].slice(-400)); };
+    if (DOC_IN_LINK && !HOME) markDoc(ROOM);
+    function beginDoc() {
+      if (!(HOME && !nodes.size)) return;
+      const typed = input.value.trim(), content = typed || 'Untitled';
+      const recorded = typed ? takeTrace(composeRecorder) : null; // (how the first words were written is part of how the page was)
+      markDoc(ROOM);
+      const node = append(null, content, me, { trace: settings.trace && recorded ? recorded : undefined });
+      input.value = '';
+      keepMyDraft();
+      composeRecorder.start();
+      autoResize();
+      walk(node.id);
+      startTogether(node.id);
+      if (content === 'Untitled') editor.select(); // (a first word to write over)
+    }
+
+    // ───────────────────────── writing together ─────────────────────────
+    // A message can be written in by several people at once. The text hangs on the version it
+    // began from; what each writer does goes out in small signed batches, which are kept, and are
+    // the record of how it was written (see together.mjs, open.mjs, docs/multiwriter-design.md).
+    // Keeping what has been written is an ordinary revision of that message, made by whoever keeps it.
+    const openTexts = new Map(); // a version's id -> the text being written from it
+    let strays = [];             // batches for versions I do not hold yet
+    let sendEdits = null;
+    let joint = null;             // where I am writing with others: { place, base, w, n, last, pend, began, timer }
+    const openKey = () => `dialogue:open:${ROOM}`;
+    const keepOpen = () => store.set(openKey(), [...[...openTexts.values()].flatMap(t => t.batches()), ...(typeof strays === 'undefined' ? [] : strays)].slice(-60000)); // (with what is held and not yet placed: nothing I hold is dropped by saving)
+    const allEdits = () => [...openTexts.values()].flatMap(t => t.batches());
+    // The hand a person writes with: their key if they have one here, otherwise their name in the room, loose.
+    const handOf = id => (id === me && nostr ? nostr.pubkey : [...binds.values()].find(b => b.who === id)?.pubkey) || 'u:' + id;
+    const whoseHand = w => { const h = holderOf(w); return h.startsWith('u:') ? h.slice(2) : binds.get(h)?.who || null; };
+    // The colour of a hand: that of its holder's mark if they are here, and otherwise what their messages wear (an assistant's hand is in its person's colour).
+    const handColour = w => { const who = whoseHand(w), p = who && others().find(x => x.id === who); return !who ? 'var(--muted)' : p ? colourOf(p) : authorColour(index().vouched?.get(who)?.size ? who + AI_SUFFIX : who); };
+    const SITTING = Math.random().toString(36).slice(2, 8); // this opening of the page: my hand here is not my hand in another window
+    function openText(base) {
+      let t = openTexts.get(base);
+      if (!t && nodes.has(base)) openTexts.set(base, t = createSession(base, nodes.get(base).content));
+      return t || null;
+    }
+    // Versions something has since been made from: a text hung on one of those is no longer open.
+    let revMemo = null, revSize = -1;
+    function revised() {
+      if (revSize !== nodes.size) { revSize = nodes.size; revMemo = new Set([...nodes.values()].map(n => n.revises).filter(Boolean)); }
+      return revMemo;
+    }
+    const isOpen = base => { const t = openTexts.get(base); return !!t && t.hands.size > 0 && !revised().has(base); };
+    // Batches that have been checked go into their texts. If one changes the text I am writing in,
+    // the box takes the change and my caret stays with the letter it was after.
+    function placeBatches(list) {
+      let any = false, sel = null;
+      const wait = [];
+      for (const x of list) {
+        const b = readBatch(x);
+        if (!b) continue;
+        const t = openText(b.base);
+        if (!t) { wait.push(x); continue; }
+        { // where only some may write, a change from another hand is not taken (nor one whose hand cannot be known)
+          const rule = index().writers?.(b.base);
+          if (rule && rule.who) {
+            const h = holderOf(b.w), own = h === 'u:' + me || (!!nostr && h === nostr.pubkey) || h === handOf(me);
+            const who = own ? me : b.signed ? whoseHand(b.w) : null;
+            // (not taken: kept aside, not thrown away, so that nothing is lost if I have judged it wrongly or the rule is lifted)
+            if (!who || !(index().mayWrite(who, b.base) || index().mayWrite(who + AI_SUFFIX, b.base))) { wait.push(x); continue; }
+          }
+        }
+        if (joint && joint.base === b.base && inBox() && !sel) sel = [t.text.anchor(editor.selectionStart), t.text.anchor(editor.selectionEnd)];
+        if (t.add(x)) any = true;
+      }
+      if (sel && joint) {
+        const t = openTexts.get(joint.base), v = t.text.text();
+        if (v !== editor.value) { editor.value = v; joint.last = v; editor.setSelectionRange(t.text.indexOf(sel[0]), t.text.indexOf(sel[1])); sizeEditor(); }
+        drawCarets();
+      }
+      if (any) keepOpen();
+      return { any, wait };
+    }
+    async function hearEdits(data) {
+      if (!Array.isArray(data)) return;
+      const g = gen, ok = [];
+      for (const x of data.slice(0, 5000)) {
+        const b = readBatch(x);
+        if (!b) continue;
+        if (b.signed) { if (await E.verify(x) === 'ok') ok.push(bare(x)); }
+        else ok.push({ loose: x.loose, base: x.base, n: x.n, t: x.t, ops: x.ops, ...(x.c === undefined ? {} : { c: x.c }), ...(x.s === undefined ? {} : { s: x.s }), ...(x.f === undefined ? {} : { f: x.f }) });
+      }
+      if (g !== gen) return; // (I have gone to another dialogue while these were being checked)
+      const { any, wait } = placeBatches(ok);
+      strays = [...strays, ...wait].slice(-2000);
+      if (any) render();
+    }
+    // A rule about who writes has been checked since some texts were opened: if any of them took a
+    // change from a hand the rule does not name, they are built again from everything held, which
+    // leaves those changes aside. Mine always count, so a text only I have written in is untouched.
+    function reopenTexts() {
+      const mineHand = w => { const h = holderOf(w); return h === 'u:' + me || (!!nostr && h === nostr.pubkey) || h === handOf(me); };
+      const off = [...openTexts.values()].some(t => { const r = index().writers?.(t.base); return r && r.who && [...t.hands].some(w => { if (mineHand(w)) return false; const who = whoseHand(w); return !who || !(index().mayWrite(who, t.base) || index().mayWrite(who + AI_SUFFIX, t.base)); }); });
+      if (!off || (joint && joint.pend.length)) return;
+      const all = [...[...openTexts.values()].flatMap(t => t.batches()), ...strays];
+      openTexts.clear();
+      joint = null;
+      strays = placeBatches(all).wait.slice(-2000);
+      keepOpen();
+    }
+    function retryStrays() {
+      if (!strays.length) return;
+      const { wait } = placeBatches(strays);
+      strays = wait;
+    }
+    function loadOpen() {
+      openTexts.clear();
+      joint = null;
+      strays = placeBatches(store.get(openKey(), [])).wait;
+    }
+    loadOpen();
+    // A page is always its live text (a trial, `xLive`): there is no stepping in or out of it. It stands
+    // in its box whenever I am on it, and I am writing in it only while my caret is there. `liveAt` is
+    // the page so shown; `editing` is set only while the box has my caret.
+    const liveDoc = () => isDoc() && settings.trace && settings.xLive !== false && nodes.size > 0;
+    let liveAt = null, lastBlur = 0;
+    const inBox = () => !!joint && (editing === joint.place || liveAt === joint.place);
+    const jointFor = (place, base, t) => { const w = handOf(me) + '~' + SITTING; return { place, base, w, last: t.text.text(), pend: [], began: 0, timer: 0, n: 1 + Math.max(-1, ...t.batches().map(readBatch).filter(b => b.w === w).map(b => b.n)) }; };
+    function startTogether(place) {
+      const base = shown(place).id, t = openText(base);
+      if (!t || revised().has(base) || locked(place)) return;
+      stopReplay(place, false);
+      folding = null;
+      editing = place;
+      editMode = 'together';
+      joint = jointFor(place, base, t);
+      editor.value = joint.last;
+      render();
+      sizeEditor();
+      editor.focus();
+      editor.setSelectionRange(joint.last.length, joint.last.length);
+      publishPresence();
+    }
+    // What I just did in the box, as edits to the shared text; they go out together a moment later.
+    function noteEdits() {
+      if (!inBox()) return;
+      const t = openTexts.get(joint.base), now = editor.value;
+      let ops = [];
+      try { ops = editsOf(t.text, joint.w, joint.last, now, editor.selectionStart); } catch {}
+      joint.last = t.text.text();
+      if (joint.last !== now) editor.value = joint.last; // (should not happen: the box and the text had parted)
+      if (!ops.length) return;
+      const at = Date.now();
+      if (!joint.pend.length) joint.began = at;
+      for (const op of ops) joint.pend.push({ dt: at - joint.began, ...op });
+      if (!joint.timer) joint.timer = setTimeout(flushEdits, 250);
+      drawCarets();
+    }
+    async function flushEdits() {
+      const m = joint;
+      if (!m) return;
+      clearTimeout(m.timer);
+      m.timer = 0;
+      if (!m.pend.length && !m.origin) return;
+      const t = openTexts.get(m.base), ops = m.pend, n = m.n++, f = m.origin || undefined;
+      if (!ops.length) m.began = Date.now();
+      m.pend = [];
+      m.origin = null;
+      const opts = { t: m.began, s: SITTING, f, // (f: the first thing said in a text forked from another is which, and when)
+        c: editing === m.place ? t.text.anchor(editor.selectionStart) : undefined };
+      const g = gen, send = sendEdits;
+      const b = m.w.startsWith('u:') ? looseBatch(me, m.base, n, ops, opts) : await E.sign(batchOf(holderOf(m.w), m.base, n, ops, opts), nostr.secret);
+      if (g !== gen || !(openTexts.get(m.base) || t).add(b)) return;
+      keepOpen();
+      if (send) send([b]); // (to those here; edits are not given to the relays that keep a room)
+      if (joint !== m) render(); // (I have left the box since: the message now reads as what I left in it)
+    }
+    function leaveTogether() {
+      if (!joint) return;
+      if (liveAt === joint.place) return editor.blur(); // (a live page is not left: the caret only comes out of it)
+      flushEdits();
+      joint = null;
+      editing = null;
+      publishPresence();
+      render();
+    }
+    // A version is a mark along a message's life: "here". What has been written in it since the
+    // last one becomes the next, as a revision; writing goes on from that.
+    function keepVersion(place) {
+      const was = nodes.has(place) ? shown(place) : null, t = was && openTexts.get(was.id), first = nodes.get(place);
+      const content = t ? t.text.text().trim() : '';
+      if (!t || !content || content === was.content || revised().has(was.id) || locked(place)) return false;
+      if (content.length > 40_000) { notice = 'This text is longer than a version can hold (40,000 characters). It stays as it is, written in place; no version was made.'; return true; }
+      append(first.parent, content, me, { revises: was.id, over: was.sig });
+      chosen.delete(place);
+      persist();
+      return true;
+    }
+    // From inside the box: what stands there becomes a message of its own beside this one, and I
+    // go on writing in that. The message I was in stays as it stands.
+    // A page forked from another: what stands in the one becomes a page of its own beside it, already
+    // open for me to go on writing in, and it remembers what it left (so that playing it begins with
+    // how that came to be). The same however it is asked for: from inside the box, from under the
+    // page as I read it, or from an earlier version of it, which is left as it stood at that version.
+    function forkFrom(place) {
+      const first = nodes.get(place), v = first && shown(place);
+      if (!v) return;
+      const live = !revised().has(v.id) ? openTexts.get(v.id) || null : null; // (what I have just typed is already in it, sent or not)
+      const content = (live ? live.text.text() : v.content).trim(), left = [v.id, live ? Date.now() : 0]; // (0: nothing written in it after it was made is part of what was left)
+      if (!content) return;
+      stopReplay(place, false);
+      const above = upOf(place);
+      const node = append(first.parent, content, me, settings.xRoom ? { fork: true, seen: above && above !== (first.parent ? canon(first.parent) : null) ? [above] : [] } : {});
+      walk(node.id);
+      startTogether(node.id);
+      if (joint) { joint.origin = left; flushEdits(); }
+    }
+    function forkTogether() {
+      if (!joint) return;
+      const place = joint.place;
+      if (!openTexts.get(joint.base).text.text().trim()) return editor.focus();
+      flushEdits();
+      joint = null;
+      editing = null;
+      forkFrom(place);
+    }
+    function keepTogether() {
+      if (!joint) return;
+      const place = joint.place;
+      flushEdits();
+      joint = null;
+      editing = null;
+      keepVersion(place);
+      publishPresence();
+      render();
+    }
+    // How a text was written together, as one trace the scrubber can play: the words it began
+    // with, then every edit from every hand in the order it was made, each as the change it made
+    // to the text as it then stood. (`left`, which the player carries along untouched, says whose
+    // hand: a place in `hands`.) `ends`: the words of the version kept from it, if one was.
+    const jointTraces = new Map(); // base -> { n, ends, trace, hands }
+    function jointTrace(base, ends = null, until = Infinity, depth = 0) {
+      const t = openTexts.get(base);
+      if (!t) return null;
+      const key = until === Infinity ? base : base + ' ' + until, bn = nodes.get(base);
+      const forked = t.from && depth < 40 && nodes.has(t.from[0]) ? pastOf(t.from[0], t.from[1], depth + 1) : null;
+      // (a version kept from a text written together opens with how that text came to be, and so on back through every checkpoint)
+      const kept = !forked && bn && !bn.trace && depth < 40 && madeTogether(bn) ? jointTrace(bn.revises, bn.content, Infinity, depth + 1) : null;
+      const src = forked || kept;
+      const n = t.batches().length + (src ? src.n || 1 : 0), memo = jointTraces.get(key);
+      if (memo && memo.n === n && memo.ends === ends) return memo;
+      const seed = nodes.get(base)?.content || '', play = createText(), trace = [], hands = [], stood = new Map(); // stood: the letter each hand's caret was last after
+      const change = (was, now, at, left) => {
+        if (was === now) return;
+        const most = Math.min(was.length, now.length);
+        let a = 0, z = 0;
+        while (a < most && was[a] === now[a]) a++;
+        while (z < most - a && was[was.length - 1 - z] === now[now.length - 1 - z]) z++;
+        const ins = now.slice(a, now.length - z);
+        // (`dir`, which the player also carries untouched, holds where every hand's caret is after this change: a place in the text for each of `hands`)
+        if (left >= 0) stood.set(hands[left], play.anchor(a + ins.length));
+        trace.push({ t: at, d: [a, was.length - a - z, ins], s: a + ins.length, e: a + ins.length, dir: left < 0 ? 'none' : hands.map(w => (stood.has(w) ? play.indexOf(stood.get(w)) : -1)), top: 0, left });
+      };
+      // It opens with how the version it hangs on was itself written, if that was kept; otherwise with its words, whole.
+      const own = nodes.get(base)?.trace;
+      if (seed) play.apply({ w: SEED, i: [null, 1, seed] });
+      // A text forked from another opens with how that one came to be, up to the moment of parting; `mark` is where in the playing its own life begins.
+      let mark = null;
+      if (src && src.trace.length) {
+        trace.push(...src.trace);
+        hands.push(...src.hands);
+        mark = forked ? trace[trace.length - 1].t : src.mark;
+        change(src.text, seed, trace[trace.length - 1].t + 1, -1);
+      } else if (own) trace.push(...own); else if (seed) change('', seed, 0, -1);
+      const lead = trace.length ? trace[trace.length - 1].t : 0;
+      const line = t.timeline().filter(o => o.at <= until), t0 = (line.length ? line[0].at : 0) - lead;
+      for (const o of line) {
+        const was = play.text();
+        play.apply(o.i !== undefined ? { w: o.w, i: o.i } : { w: o.w, x: o.x });
+        if (!hands.includes(o.w)) hands.push(o.w);
+        change(was, play.text(), 600 + o.at - t0, hands.indexOf(o.w));
+      }
+      if (ends !== null) change(play.text(), ends, (trace[trace.length - 1]?.t || 0) + 300, -1);
+      const made = { n, ends, trace, hands, mark, text: ends !== null ? ends : play.text() };
+      jointTraces.set(key, made);
+      return made;
+    }
+    // The carets of the others writing where I write, drawn over my box.
+    const caretLayer = document.createElement('div');
+    caretLayer.className = 'edit-carets';
+    function drawCarets() {
+      if (!joint) return caretLayer.replaceChildren();
+      const cs = getComputedStyle(editor); // (a text box keeps its own inner edge; the layer takes the same)
+      caretLayer.style.padding = `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}`;
+      caretLayer.replaceChildren(...drawTogether(openTexts.get(joint.base), true, false).childNodes);
+    }
+    // The text as it stands, with the carets of those writing in it now; and, asked for, whose
+    // hand each letter came from and what was cut.
+    function drawTogether(t, live, hands) {
+      const div = document.createElement('div');
+      div.className = 'node-text together';
+      const carets = new Map(); // the letter a caret stands after ('' : the start) -> colours
+      if (live) for (const p of others()) {
+        if (p.open !== t.base) continue;
+        const c = p.hand && whoseHand(p.hand) === p.id ? t.carets.get(p.hand) : null;
+        if (!c) continue;
+        const k = c.c ? c.c[0] + '\n' + c.c[1] : '';
+        carets.set(k, [...(carets.get(k) || []), colourOf(p)]); // (the colour their mark has)
+      }
+      const caret = col => { const c = document.createElement('span'); c.className = 'caret'; c.style.background = col; return c; };
+      let run = null;
+      const flush = () => {
+        if (!run) return;
+        if (!hands || (run.w === SEED && !run.cut)) div.append(run.text);
+        else {
+          const sp = document.createElement('span');
+          sp.textContent = run.text;
+          if (run.cut) sp.className = 'cut';
+          if (run.w !== SEED) { sp.className += ' hand'; sp.style.textDecorationColor = handColour(run.w); }
+          div.append(sp);
+        }
+        run = null;
+      };
+      (carets.get('') || []).forEach(col => div.append(caret(col)));
+      for (const c of t.text.all()) {
+        if (!c.cut || hands) {
+          if (run && (run.w !== c.id[0] || run.cut !== !!c.cut)) flush();
+          if (!run) run = { w: c.id[0], cut: !!c.cut, text: '' };
+          run.text += c.ch;
+        }
+        const here = carets.get(c.id[0] + '\n' + c.id[1]);
+        if (here) { flush(); here.forEach(col => div.append(caret(col))); }
+      }
+      flush();
+      return div;
+    }
+
     const pending = new Map(); // parentId -> number of AI replies in flight (mine)
     const stepsOpen = new Set();
     const stepsOf = new Map(); // a reply of my AI's -> the steps it took to it
@@ -1252,6 +1715,8 @@
         && (n.move === undefined || (typeof n.move === 'string' && n.move.length <= 64 && typeof n.to === 'string' && n.to.length <= 64 && (n.upto === undefined || (typeof n.upto === 'string' && n.upto.length <= 64))))
         // vouch: a person's word that the assistant with this mark speaks as theirs. A mark, like retire: never shown.
         && (n.vouch === undefined || (typeof n.vouch === 'string' && n.vouch.length > 0 && n.vouch.length <= 64 && !n.author.endsWith(AI_SUFFIX)))
+        // writers: a mark saying who may write from the message it is set at (see reading.mjs); empty opens it again
+        && (n.writers === undefined || (Array.isArray(n.writers) && n.writers.length <= 32 && n.writers.every(x => typeof x === 'string' && x.length > 0 && x.length <= 64)))
         // of: on an assistant's message, the person it is here for (its own claim, under its own signature)
         && (n.of === undefined || (typeof n.of === 'string' && n.of.length <= 64 && n.author.endsWith(AI_SUFFIX)))
         // joins: the ends of other lines that arrive, with the line it is written under, at this message
@@ -1293,7 +1758,15 @@
     }
 
     // What the stored messages mean is decided in one place, reading.mjs, shared with the assistant's server.
-    function index() { return ix || (ix = read(nodes, id => proof.get(id), { rooms: settings.xRoom })); }
+    function hideBranch(id, on) {
+      const set = new Set(myHidden());
+      if (on) set.add(id); else set.delete(id);
+      if (set.size) hiddenAll[ROOM] = [...set]; else delete hiddenAll[ROOM];
+      store.set('dialogue:hidden', hiddenAll);
+      ix = null;
+    }
+    function sayWriters(at, only) { append(at, only ? 'Only I write here.' : 'Anyone may write here.', me, { writers: only ? [me] : [] }); ix = null; }
+    function index() { return ix || (ix = read(nodes, id => proof.get(id), { rooms: settings.xRoom, hidden: myHidden() })); }
 
     function canon(id) { return index().canonOf.get(id) ?? id; }
     function versionsOf(place) { return index().versions.get(place) || []; }
@@ -1446,7 +1919,7 @@
           if (held.sig === undefined && n.sig !== undefined && n.content === held.content && n.author === held.author && n.t === held.t) {
             held.key = n.key; held.sig = n.sig; proof.delete(held.id); mended = true;
             // ...and with it whatever else a page older than these fields dropped in passing it on
-            for (const k of ['seen', 'fork', 'quotes', 'over', 'retire', 'reopen', 'since', 'of', 'vouch', 'move', 'upto', 'to', 'folds', 'saw', 'joins']) if (held[k] === undefined && n[k] !== undefined) { held[k] = k === 'quotes' ? n.quotes.map(q => ({ id: q.id, text: q.text })) : n[k]; ix = null; }
+            for (const k of ['seen', 'fork', 'quotes', 'over', 'retire', 'reopen', 'since', 'of', 'vouch', 'move', 'upto', 'to', 'folds', 'saw', 'joins', 'writers']) if (held[k] === undefined && n[k] !== undefined) { held[k] = k === 'quotes' ? n.quotes.map(q => ({ id: q.id, text: q.text })) : n[k]; ix = null; }
           }
           continue;
         }
@@ -1463,6 +1936,7 @@
         if (n.since !== undefined) clean.since = n.since;
         if (n.of !== undefined) clean.of = n.of;
         if (n.vouch !== undefined) clean.vouch = n.vouch;
+        if (n.writers !== undefined) clean.writers = [...n.writers];
         if (n.move !== undefined) { clean.move = n.move; clean.to = n.to; if (n.upto !== undefined) clean.upto = n.upto; }
         if (n.folds !== undefined) clean.folds = [...n.folds];
         if (n.joins !== undefined) clean.joins = [...n.joins];
@@ -1596,7 +2070,7 @@
     }
     // A click on a message of my line reads it there, as a click on its point on the map does.
     // Not a click on anything that acts by itself, nor the end of selecting words to quote.
-    // Shift with a click on a message of my line stretches the selection to it.
+    // Shift with a click on a message of my line selects it, alone; Shift with a click on another then stretches the selection to that one.
     document.addEventListener('click', e => {
       if (!settings.xSelect || !settings.xNav || !e.shiftKey || editing || slot || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target.closest('button, a, textarea, input, select, [role="slider"], .scrubber, .node-controls')) return;
@@ -1886,7 +2360,7 @@
       if (moved || read) {
         persist();
         publishPresence();
-        requestAnimationFrame(() => (c ? articleOf(c)?.scrollIntoView({ block: 'start', behavior: 'smooth' }) : moved ? window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }) : null));
+        if (!editing) requestAnimationFrame(() => (c ? articleOf(c)?.scrollIntoView({ block: 'start', behavior: 'smooth' }) : moved ? window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }) : null));
       }
     }
 
@@ -1901,7 +2375,7 @@
       return text.replace(mine, (_, room, id) => '/' + room + '/' + (id || ''));
     }
 
-    function append(parent, content, author, { revises, trace, seen, fork, quotes, over, retire, reopen, since, vouch, move, upto, to, folds, joins } = {}) {
+    function append(parent, content, author, { revises, trace, seen, fork, quotes, over, retire, reopen, since, vouch, move, upto, to, folds, joins, writers } = {}) {
       if (author === me) content = universal(content);
       const node = { id: crypto.randomUUID(), parent, content, author, t: Date.now() };
       if (seen) node.seen = seen.slice(0, 8);
@@ -1912,6 +2386,7 @@
       if (retire) node.retire = true;
       if (since) node.since = since;
       if (vouch) node.vouch = vouch;
+      if (writers) node.writers = writers.slice(0, 32);
       if (move) { node.move = move; node.to = to; if (upto) node.upto = upto; }
       if (reopen) node.reopen = true;
       if (folds && folds.length) node.folds = folds.slice(0, 32);
@@ -1924,6 +2399,7 @@
       if (asEvent) { node.id = asEvent.id; node.ev = asEvent; delete node.over; fromEvent.add(node); }
       if (privs[ROOM] && privs[ROOM].fresh) { delete privs[ROOM].fresh; keepPrivs(); }
       absorb([node]);
+      if (soleWanted && author === me && parent === null && !isMark(node)) { soleWanted = false; const first = node.id; setTimeout(() => { try { if (nodes.has(first)) { sayWriters(first, true); render(); } } catch {} }); }
       if (asEvent) {
         const held = nodes.get(node.id), secret = nostr.secret;
         E.sign(held.ev, secret).then(() => { proof.delete(held.id); persist(); prove(); broadcast([held]); }, () => {});
@@ -1978,6 +2454,26 @@
     // hairline that rests at the end. It lives outside render() so a drag survives redraws.
     const scrubbers = new Map(); // place -> scrubber
     let renderDeferred = false;
+    // Space, when I am not writing anywhere, plays or pauses the message I am on.
+    window.addEventListener('keydown', e => {
+      syncCaret();
+      if (e.key !== ' ' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const a = document.activeElement;
+      if (a && a !== input && (/^(TEXTAREA|INPUT|SELECT|BUTTON)$/.test(a.tagName) || a.isContentEditable) || a === input && input.value || document.querySelector('dialog[open]')) return; // (the reply box, while empty, does not count as writing)
+      const place = cursor ?? head;
+      if (place === null || slot || !traceOf(shown(place))) return;
+      e.preventDefault();
+      const r = replays.get(place) || startReplay(place);
+      if (r) r.player.toggle();
+    });
+    // Esc, while the message I am on is in playback: back to how it reads now.
+    window.addEventListener('keydown', e => {
+      syncCaret();
+      const place = cursor ?? head;
+      if (e.key !== 'Escape' || editing || slot || place === null || !replays.has(place) || document.querySelector('dialog[open]')) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      stopReplay(place);
+    }, true);
     const anyDragging = () => [...scrubbers.values()].some(sc => sc.dragging);
 
     function scrubberOf(place) {
@@ -1999,6 +2495,12 @@
       });
       sc.el.addEventListener('pointerup', released);
       sc.el.addEventListener('pointercancel', released);
+      // (while it is being played or has been moved along: back to how the message reads now)
+      const last = document.createElement('button');
+      last.className = 'link-btn scrub-latest'; last.type = 'button'; last.textContent = 'latest';
+      last.title = 'leave the playback: back to how this reads now · esc';
+      last.addEventListener('click', () => stopReplay(place));
+      sc.row.append(last);
       sc.update(1);
       scrubbers.set(place, sc);
       return sc;
@@ -2006,6 +2508,7 @@
 
     // Put the current reading of a place on the page without redrawing everything.
     function mount(place) {
+      if (liveAt === place) return render(); // (a live page's box and its playing take each other's place)
       const article = articleOf(place);
       const old = article?.querySelector('.node-text');
       if (old) old.replaceWith(textOf(place));
@@ -2050,18 +2553,37 @@
     function startReplay(place) {
       stopReplay(place, false);
       const version = shown(place);
-      if (!version?.trace) return null;
+      const trace = version && traceOf(version), jt = version && jointOf(version);
+      if (!trace) return null;
       const page = document.createElement('div');
       page.className = 'node-text';
       const caret = document.createElement('span');
       caret.className = 'caret';
-      const surface = { write: st => drawWriting(page, caret, st) };
+      // (written together, the caret is in the colour of whoever made the change being shown)
+      // (written together, there is a caret for each hand, in its colour, where it last was; the one that just moved blinks)
+      const drawJoint = st => {
+        const keep = [...page.children].filter(c => c.classList.contains('marks'));
+        page.replaceChildren(...keep);
+        const at = (Array.isArray(st.dir) ? st.dir : []).map((pos, i) => ({ pos, i })).filter(c => c.pos >= 0 && c.pos <= st.v.length).sort((x, y) => x.pos - y.pos);
+        let from = 0;
+        for (const c of at) {
+          if (c.pos > from) page.append(st.v.slice(from, c.pos));
+          from = Math.max(from, c.pos);
+          const sp = document.createElement('span');
+          sp.className = 'caret';
+          sp.style.background = handColour(jt.hands[c.i]);
+          if (c.i !== st.left) sp.style.animation = 'none';
+          page.append(sp);
+        }
+        page.append(st.v.slice(from));
+      };
+      const surface = { write: st => (jt && Array.isArray(st.dir) ? drawJoint(st) : drawWriting(page, caret, st)) }; // (until the first change made together, it is one person's writing, drawn as that)
       const sc = scrubberOf(place);
-      const record = { el: page, player: null, playing: false, atEnd: false };
+      const record = { el: page, player: null, playing: false, atEnd: false, hadCaret: liveAt === place && (document.activeElement === editor || Date.now() - lastBlur < 600) };
       record.player = createPlayer({
         // (a replay opens on the empty box, a moment before the first thing was put in it, so
         // that a quote dropped in whole, or a first word, is seen to arrive)
-        session: { events: version.trace[0]?.d ? [{ t: Math.max(0, (version.trace[0].t || 0) - 350), s: 0, e: 0 }, ...version.trace] : version.trace },
+        session: { events: trace[0]?.d ? [{ t: Math.max(0, (trace[0].t || 0) - 350), s: 0, e: 0 }, ...trace] : trace },
         surface,
         onFrame: f => {
           record.playing = f.playing;
@@ -2071,6 +2593,11 @@
           if (record.atEnd && !f.playing) settle(place);
         },
       });
+      // A text forked from another: the play line holds the other's life too, with a tick where this one left it, and playing begins there.
+      const tl = record.player.timeline, mi = jt && jt.mark != null ? tl.events.findLastIndex(ev => ev.t <= jt.mark) : -1;
+      if (!sc.tick) { sc.tick = document.createElement('div'); sc.tick.className = 'scrub-tick'; sc.tick.title = 'where this was forked from another: before it, how that one was written'; sc.el.append(sc.tick); }
+      sc.tick.hidden = !(mi > 0 && tl.watchTotal > 0);
+      if (!sc.tick.hidden) { sc.tick.style.left = (100 * tl.watchAt(mi) / tl.watchTotal) + '%'; record.player.seek(tl.watchAt(mi)); }
       replays.set(place, record);
       mount(place);
       return record;
@@ -2096,13 +2623,48 @@
       const sc = scrubbers.get(place);
       if (sc) { sc.setPlaying(false); sc.update(1); }
       if (remount) mount(place);
+      if (remount && r.hadCaret && liveAt === place) editor.focus({ preventScroll: true }); // (back at now, my caret is where it was)
     }
 
+    // Was this version kept from a text written together, which I hold and which still ends in these words?
+    const madeTogether = version => !!version.revises && !!openTexts.get(version.revises)?.hands.size && openTexts.get(version.revises).text.text().trim() === version.content;
+    // Whose each letter of a message is, as colours. A message nobody else has written in is all
+    // its writer's. One written in by several hands has each letter in the colour of the hand it
+    // came from, and the letters it began with keep whose they were in the version before.
+    const inkThrough = (t, seedInk) => t.text.all().filter(c => !c.cut).map(c => (c.id[0] === SEED ? seedInk[c.id[1] - 1] ?? 'var(--muted)' : handColour(c.id[0])));
+    function inkOfVersion(version, depth = 0) {
+      const base = depth < 40 && madeTogether(version) ? nodes.get(version.revises) : null;
+      if (!base) return Array(version.content.length).fill(authorColour(version.author));
+      const t = openTexts.get(base.id), full = t.text.text();
+      return inkThrough(t, inkOfVersion(base, depth + 1)).slice(full.length - full.trimStart().length).slice(0, version.content.length);
+    }
+    const inkOf = version => (isOpen(version.id) ? inkThrough(openTexts.get(version.id), inkOfVersion(version)) : inkOfVersion(version));
+    // ...and as shares of the whole, in the order each hand first appears: [[colour, fraction], …].
+    function sharesOf(version) {
+      const n = new Map(), ink = inkOf(version);
+      for (const c of ink) n.set(c, (n.get(c) || 0) + 1);
+      return [...n].map(([c, k]) => [c, k / (ink.length || 1)]);
+    }
+    // How a version was written, to be played: its own trace, or that of the text written together that it is, or was kept from.
+    // (A version kept from such a text and since opened again plays both: how it came to be, then what has been done to it since.)
+    // How a version's text came to be, up to a moment: what a fork from it plays before its own life.
+    function pastOf(id, until, depth) {
+      const v = nodes.get(id);
+      if (openTexts.get(id)?.batches().length || (!v.trace && madeTogether(v))) { const got = openText(id) && jointTrace(id, null, until, depth); if (got) return got; }
+      return v.trace ? { hands: [], trace: v.trace, text: v.content, mark: null, n: 1 } : { hands: [], trace: [{ t: 0, d: [0, 0, v.content], s: v.content.length, e: v.content.length, dir: 'none', top: 0, left: -1 }], text: v.content, mark: null, n: 1 };
+    }
+    // (A text's own playing already reaches back through what it was kept from and what it was forked from.)
+    function jointOf(version) {
+      return isOpen(version.id) || (openTexts.get(version.id)?.from && !revised().has(version.id)) ? jointTrace(version.id) : !version.trace && madeTogether(version) ? jointTrace(version.revises, version.content) : null;
+    }
+    const traceOf = version => (jointOf(version)?.trace.length > 1 ? jointOf(version).trace : version.trace || null);
     // How a place reads right now: replaying, as its still, or plainly.
     function textOf(place) {
       const r = replays.get(place);
       if (r) return r.el;
       const version = shown(place);
+      if (isOpen(version.id)) return drawTogether(openTexts.get(version.id), true, view.get(place) === 'hands');
+      if (view.get(place) === 'hands' && madeTogether(version)) return drawTogether(openTexts.get(version.revises), false, true);
       const div = document.createElement('div');
       div.className = 'node-text';
       if (view.get(place) === 'shape' && version.trace) {
@@ -2243,7 +2805,7 @@
       // `brings`: I carry an AI of my own that answers people near me.
       // `composing`: the messages my AI is writing a reply under, right now.
       stageSaid = stageWord();
-      if (presence) presence.set({ ...(nostr && binds.get(nostr.pubkey) ? { bind: binds.get(nostr.pubkey).ev } : {}), head, at: slot ? upOf(slot.from) ?? undefined : cursor && cursor !== head ? cursor : undefined, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8), read: readPairs() || undefined, stage: stageWord() || undefined });
+      if (presence) presence.set({ ...(nostr && binds.get(nostr.pubkey) ? { bind: binds.get(nostr.pubkey).ev } : {}), head, at: slot ? upOf(slot.from) ?? undefined : cursor && cursor !== head ? cursor : undefined, brings: aiReady() && settings.lend, composing: [...pending.keys()].slice(0, 8), open: joint && (liveAt === null || editing) ? joint.base : undefined, hand: joint && (liveAt === null || editing) ? joint.w : undefined, read: readPairs() || undefined, stage: stageWord() || undefined });
       queueDraft();
     }
 
@@ -2334,6 +2896,8 @@
           of: typeof v.of === 'string' ? v.of : null,        // the person it came with
           proof: typeof v.proof === 'string' && v.proof.length === 64 ? v.proof : null, // its proof that it holds an invitation's secret (see keepVouches)
           brings: v.brings === true,                         // a person carrying an AI that answers nearby
+          open: typeof v.open === 'string' && v.open.length <= 64 ? v.open : null, // the version they are writing in with others, right now
+          hand: typeof v.hand === 'string' && v.hand.length <= 200 ? v.hand : null, // ...and the hand they write there with
           composing: Array.isArray(v.composing) ? v.composing.filter(x => typeof x === 'string').slice(0, 8) : [],
           stage: typeof v.stage === 'string' && v.stage.length <= 120 ? v.stage : '',   // the files they have open at the right: which write, which file, and whether as source (see stageWord)
           read: typeof v.read === 'string' && v.read.length <= 400 ? v.read : '',   // where they are not reading the newest (see readPairs)
@@ -2379,6 +2943,9 @@
         const draftAction = r.makeAction('draft');
         sendDraftTo = (data, opts) => draftAction.send(into(data), opts ? into(opts) : undefined);
         draftAction.onMessage((data, { userId }) => { if (current()) hearDraft(structuredClone(data), userId); });
+        const editsAction = r.makeAction('edits');
+        sendEdits = (list, target) => { try { Promise.resolve(editsAction.send(into(list), target ? into({ target }) : undefined)).catch(() => {}); } catch {} };
+        editsAction.onMessage(data => { if (current()) hearEdits(structuredClone(data)); });
         const pageAction = r.makeAction('page');
         sendPage = data => pageAction.send(into(data));
         pageAction.onMessage((data, { userId }) => { if (current()) hearPage(structuredClone(data), userId); });
@@ -2396,6 +2963,7 @@
           const list = await unwrap(structuredClone(data));
           if (!current()) return; // (I have gone to another dialogue while this was being checked)
           const added = absorb(list);
+          if (added.length) retryStrays(); // (edits that came before the message they are edits to)
           if (held && added.length) held.put(heldEvents(added)); // (what a peer gave me that the relays may lack)
           if (!added.length) { if (absorb.mended) render(); return; }
           added.forEach(onArrival);
@@ -2407,10 +2975,10 @@
             awaitingFirst = false;
             // (a room that came to an empty page with no one in it to stand beside, as from a relay: I am put at the latest thing said)
             if (head === null && !slot) {
-              const last = [...nodes.values()].filter(n => !n.retire && !n.reopen && !n.vouch && n.move === undefined).sort((x, y) => y.t - x.t)[0];
+              const last = [...nodes.values()].filter(n => !isMark(n)).sort((x, y) => y.t - x.t)[0];
               if (last) { try { walk(canon(last.id)); } catch {} }
             }
-            toLatest();
+            if (!editing) toLatest(); // (not while I am writing in a message)
           }
         };
         action.onMessage(take);
@@ -2436,6 +3004,8 @@
         // Whoever is here hands the newcomer everything they hold; the union is the tree.
         r.onPeerJoin(({ peerId }) => {
           if (current() && nodes.size) broadcast([...nodes.values()], peerId);
+          const edits = current() ? allEdits() : [];
+          for (let i = 0; i < edits.length; i += 400) sendEdits(edits.slice(i, i + 400), peerId);
         }, { replay: true });
 
         r.onError(err => {
@@ -2457,7 +3027,7 @@
 
     // Being followed: a private room, named by a secret only my assistant was given, in which
     // this page says which dialogue it has open. The assistant listens there and comes along.
-    const myAddress = () => location.origin + BASE + encodeURIComponent(ROOM) + (me ? '/' + encodeURIComponent(me) : '');
+    const myAddress = () => location.origin + BASE + encodeURIComponent(ROOM) + (me ? '/' + encodeURIComponent(me) : '') + (isDoc() ? '?doc' : '');
     // The line to hand an assistant: a follow link when I am bringing it along, else this room.
     function syncAsk() {
       $('s_followHint').hidden = !settings.follow;
@@ -2494,6 +3064,8 @@
       if (!me || new URLSearchParams(location.search).has('anon')) return;
       if (HOME && !nodes.size) return; // an unbegun dialogue is not somewhere to bring anyone
       if (noassist[ROOM]) return; // (a dialogue I keep my assistant out of: it is not told of it, and stays where it last was)
+      // (a private dialogue my assistant is brought to: any assistant of mine whose key I have learned since it was begun is among its people)
+      { const p = privs[ROOM], mine = p ? keyedAssistants().filter(id => !(p.with || []).includes(id)) : []; if (mine.length) { p.with = [...(p.with || []), ...mine]; keepPrivs(); } }
       if (lobby && lobby.key !== settings.followKey) stop();
       if (!lobby) {
         const frame = document.createElement('iframe');
@@ -2516,7 +3088,7 @@
             if (waiting) open.set(waiting);
             // who else is in here: only a holder of my follow link can be, so an assistant that
             // announces itself here is one I brought
-            const tell = () => parent.postMessage({ followers: Object.entries(open.getAll()).filter(([, v]) => v && v.follower === true).map(([id]) => id) }, '*');
+            const tell = () => { const here = Object.entries(open.getAll()).filter(([, v]) => v && v.follower === true); parent.postMessage({ followers: here.map(([id]) => id), binds: here.filter(([, v]) => v.bind && typeof v.bind === 'object').map(([id, v]) => ({ id, bind: v.bind })).slice(0, 4) }, '*'); };
             open.onChange(tell);
             tell();
           } catch (err) { console.warn('could not announce this dialogue to a following assistant', err); }
@@ -2580,13 +3152,27 @@
     window.addEventListener('message', e => {
       if (!lobby || e.source !== lobby.frame.contentWindow || !Array.isArray(e.data?.followers)) return;
       for (const id of e.data.followers.slice(0, 4)) vouchFor(id);
+      // An assistant in my follow room that says which key of the Nostr kind is its own: checked
+      // (the binding is signed by the key its id is made from), then kept, so a private dialogue's
+      // key can be sealed to it at once, without our first meeting in an open dialogue.
+      (async () => {
+        let learned = false;
+        for (const x of Array.isArray(e.data.binds) ? e.data.binds.slice(0, 4) : []) {
+          try {
+            if (!x || !isEvent(x.bind) || binds.has(x.bind.pubkey) || !e.data.followers.includes(x.id)) continue;
+            if (await E.bound(x.bind, userIdOf) !== x.id) continue;
+            binds.set(x.bind.pubkey, { pubkey: x.bind.pubkey, who: x.id, ev: x.bind }); learned = true;
+          } catch {}
+        }
+        if (learned) { keepBinds(); beFollowed(); try { render(); } catch {} }
+      })();
     });
     window.addEventListener('focus', () => { if (settings.follow) beFollowed(); }); // the page I am looking at is the one to come to
 
     // A node written by someone else has just arrived.
     function onArrival(n) {
       if (n.revises) return; // a rewrite changes how a place reads, not where anyone stands
-      if (n.author !== me && !awaitingFirst && unread.size < 500 && !n.retire && !n.reopen && !n.vouch && !n.move) unread.add(n.id); // cleared as soon as it is on the path I read
+      if (n.author !== me && !awaitingFirst && unread.size < 500 && !isMark(n)) unread.add(n.id); // cleared as soon as it is on the path I read
       // Someone else has just answered the very message I answered: say so, since from here on
       // we would each be reading our own line and not see the other's.
       const mineHere = head !== null ? nodes.get(head) : null;
@@ -2600,7 +3186,7 @@
         head = n.id;
         persist();
         publishPresence();
-        requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
+        if (!editing) requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
       }
       // Lending: my AI answers a fresh human reply made along the branch I'm standing on.
       if (settings.lend && aiReady() && !isAI(n.author) && n.author !== me
@@ -3324,8 +3910,21 @@
     editor.rows = 1;
     const sizeEditor = () => { editor.style.height = 'auto'; editor.style.height = editor.scrollHeight + 'px'; };
     editor.addEventListener('input', sizeEditor);
+    editor.addEventListener('input', () => noteEdits());
+    // On a live page I am writing only while my caret is in the box: `editing` follows it.
+    function syncCaret() {
+      if (!joint || liveAt !== joint.place) return;
+      const inIt = document.activeElement === editor && document.contains(editor);
+      if (inIt && editing !== joint.place) { editing = joint.place; document.body.classList.add('changing'); publishPresence(); }
+      else if (!inIt && editing === joint.place) { flushEdits(); editing = null; document.body.classList.remove('changing'); publishPresence(); }
+    }
+    editor.addEventListener('focus', syncCaret);
+    editor.addEventListener('blur', () => { lastBlur = Date.now(); setTimeout(syncCaret); });
+    window.addEventListener('keydown', syncCaret, true); // (before any key is read for what it means)
+    window.addEventListener('pointerdown', () => setTimeout(syncCaret), true);
     editor.addEventListener('keydown', e => {
       if (e.key === 'Escape') endEdit();
+      else if (joint) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (!isDoc() || e.metaKey || e.ctrlKey)) { e.preventDefault(); if (e.metaKey || e.ctrlKey) keepTogether(); else leaveTogether(); } return; } // (what I wrote is already there: Enter only steps out; with Cmd it also marks a version)
       else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveEdit(); }
     });
 
@@ -3333,6 +3932,7 @@
     let editSeed = '';
 
     function startEdit(place, mode) {
+      if (mode !== 'branch' && locked(place)) return;
       stopReplay(place, false);
       folding = null;
       editing = place;
@@ -3345,7 +3945,7 @@
       editor.setSelectionRange(editSeed.length, editSeed.length);
       editRecorder.start();
     }
-    function endEdit() { folding = null; editing = null; editRecorder.reset(); render(); }
+    function endEdit() { if (joint) return leaveTogether(); folding = null; editing = null; editRecorder.reset(); render(); }
     function saveEdit() {
       const mode = editMode;
       const place = editing;
@@ -3884,16 +4484,27 @@
       for (let i = 0; i < cols; i++) if (!folded(i)) unfolded++;
       // Bars (a trial, `xBars`): a message is a short bar, and one that has been rewritten is
       // as many bars side by side as it has versions, its column made wider to hold them.
-      const BW = 2.4, BG = 1.4, need = []; // (upright: thin and tall, so a version costs little width)
+      let BW = 2.4, BG = 1.4; const need = []; // (upright: thin and tall, so a version costs little width)
       // The version being read stands on the thread's own line; older ones to its left, newer to its right.
       const spread = id => { const vs = versionsOf(id), now = vs.indexOf(shown(id)), count = Math.min(vs.length, 5), first = Math.max(0, Math.min(now - 2, vs.length - count)); return { vs, now, count, first, before: now - first, after: count - 1 - (now - first) }; };
       const needL = [], needR = [];
       if (settings.xBars) for (const [id, p] of at) if (id !== GHOST) { const sp = spread(id); needL[p.x] = Math.max(needL[p.x] || 0, sp.before); needR[p.x] = Math.max(needR[p.x] || 0, sp.after); }
       const extra = i => (settings.xBars ? ((needL[i] || 0) + (needR[i] || 0)) * (BW + BG) : 0);
-      let spare = 184;
-      for (let i = 0; i < cols; i++) if (!folded(i)) spare -= extra(i);
+      const sideW = document.body.classList.contains('side-open') && innerWidth > 900 ? 264 : 0;
+      const across = isDoc() ? innerWidth - sideW - 48 : 0; // (a page's map has the width of the window to spread in)
+      // (beside a dialogue the map may take what room there is to the right of the column, up to about twice what it had)
+      const roomy = document.body.classList.contains('staging') ? 184 : Math.max(184, (innerWidth - sideW - 600) / 2 - 56);
+      const whole = isDoc() ? Math.max(184, across - 16) : roomy;
       const anyFolded = gone.some((g, i) => g && folded(i));
-      dx = Math.max(3, Math.min(17, Math.max(40, spare) / Math.max(1, unfolded + (anyFolded ? 1 : 0))));
+      const fit = () => {
+        let spare = whole;
+        for (let i = 0; i < cols; i++) if (!folded(i)) spare -= extra(i);
+        return Math.max(3, Math.min(isDoc() || whole <= 184 ? 17 : 56, Math.max(40, spare) / Math.max(1, unfolded + (anyFolded ? 1 : 0))));
+      };
+      dx = fit();
+      // Where the branches have room to stand apart, the marks themselves grow to suit it: wider bars, and wider gaps between a message's versions.
+      const grown = Math.max(1, Math.min(2.6, dx / 17));
+      if (grown > 1) { BW *= grown; BG *= grown; dx = fit(); }
       let run = 0;
       for (let i = 0; i < cols; i++) if (!folded(i)) { left[i] = run + (settings.xBars ? (needL[i] || 0) * (BW + BG) : 0); run += dx + extra(i); }
       const edge = run; // the fold stands one full column to the right of the last open branch, spaced as the open ones are
@@ -3949,10 +4560,10 @@
           // one bar for each version, the one I am reading on the thread's line at full strength, older to its left, newer to its right.
           // (an assistant's are rounded, a person's square)
           const { now: nowAt, count, first } = spread(id);
-          const h = Math.max(2.5, Math.min(id === mineAt ? 11 : 9, dy - 2.5)), w = id === mineAt ? BW + 0.8 : BW;
+          const h = Math.max(2.5, Math.min(id === mineAt ? 11 : 9, dy - 2.5)), w = id === mineAt ? BW + 0.8 * grown : BW;
           for (let k = 0; k < count; k++) {
             const v = vs[first + k], cur = first + k === nowAt, x = X(p) + (first + k - nowAt) * (BW + BG);
-            const bw = isAI(v.author) ? w * 0.42 : w; // an assistant's bar is a thin one
+            const bw = isDoc() ? w * 0.6 : isAI(v.author) ? w * 0.42 : w; // an assistant's bar is a thin one (in a page every bar is one width, whoever began it, so a page with versions is the same marks as one without, only more of them)
             const bar = svg('rect', { x: x - bw / 2, y: Y(p) - h / 2, width: bw, height: h, rx: 0.4 }, cur ? cls + ' bar' : 'pt bar other' + (on.has(id) ? ' on' : ''));
             if (settings.xAuthor) bar.style.setProperty('--a', authorColour(v.author));
             if (cur) { cx = x; one.append(bar); continue; }
@@ -3981,12 +4592,14 @@
         // Who stands here: set out to the left of the message (and of its older versions), a
         // circle for a person and its own shape for an agent, an agent just to the right of its person.
         gather(standing.get(id) || []).reverse().forEach((who, i) => {
-          const x = cx - 4.6 - i * 4.4 - (settings.xBars ? spread(id).before * (BW + BG) : 0);
+          const x = cx - (settings.xBars ? BW / 2 + 3.4 : 4.6) - i * 4.4 - (settings.xBars ? spread(id).before * (BW + BG) : 0);
           const mark = who.ai ? svg('polygon', { points: pointsOf(shapeOf(who.id), x, Y(p), 3.8) }, 'who') : svg('circle', { cx: x, cy: Y(p), r: 2 }, 'who');
           mark.style.setProperty('--c', colourOf(who));
           one.append(mark);
         });
-        const hit = svg('circle', { cx, cy: Y(p), r: Math.max(1.2, Math.min(6, room(p) / 2 + 0.5)) }, 'hit');
+        // (where the branches stand apart there is more of a mark to aim at: the target reaches sideways toward its neighbours, though not over a message's other versions, which are picked by their own bars)
+        const hr = Math.max(1.2, Math.min(6, room(p) / 2 + 0.5)), hw = versionsOf(id).length > 1 && settings.xBars ? hr : Math.max(hr, Math.min(dx / 2 - 0.5, 20));
+        const hit = svg('ellipse', { cx, cy: Y(p), rx: hw, ry: Math.max(hr, Math.min(dy / 2, 8)) }, 'hit');
         const title = svg('title');
         const says = shown(id).content.replace(/\s+/g, ' ');
         title.textContent = (unread.has(id) ? 'new · ' : '') + (says.length > 90 ? says.slice(0, 90) + '…' : says) + ((standing.get(id) || []).length ? ' · someone is here' : '');
@@ -4123,15 +4736,32 @@
       // (the branches I have stood in, in order, most recent last: where "back" is, after closing one)
       try { if (head && nodes.has(head) && head !== cameBy.at(-1)) { const here = stretchOf(head); while (cameBy.length && nodes.has(cameBy.at(-1)) && stretchOf(cameBy.at(-1)) === here) cameBy.pop(); cameBy.push(head); if (cameBy.length > 40) cameBy.shift(); } } catch {}
       document.body.classList.toggle('fresh', HOME && !nodes.size);
+      try { drawFront(); } catch {}
       // (where a dialogue is kept is chosen under the box of one not yet begun, and beside the invite link of one that is)
       { const row = $('keepRow'), fresh = HOME && !nodes.size, home = fresh ? $('replyInput').parentNode : $('copyBtn').parentNode;
         if (row.parentNode !== home) { fresh ? $('replyInput').after(row) : home.prepend(row); try { drawKeep(); } catch {} } }
-      const refocus = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;
+      const refocus = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null, heldY = scrollY;
       if (editing && !nodes.has(editing)) editing = null;
+      { // the live page: the one I am on stands in its box
+        const want = liveDoc() && !slot ? (joint && editing === joint.place ? editing : editing ? null : cursor ?? head) : null;
+        let base = null;
+        if (want !== null && nodes.has(want)) { const v = shown(want); if (!revised().has(v.id) && !locked(want) && openText(v.id)) base = v.id; }
+        if (joint && liveAt !== null && (base === null || joint.place !== want || joint.base !== base)) { flushEdits(); joint = null; if (editing === liveAt) editing = null; liveAt = null; setTimeout(publishPresence); }
+        if (base !== null && !joint) { joint = jointFor(want, base, openTexts.get(base)); editor.value = joint.last; }
+        liveAt = base !== null && joint && joint.place === want && joint.base === base ? want : null;
+      }
+      if (joint && ((editing !== joint.place && liveAt !== joint.place) || revised().has(joint.base))) { // (I left it some other way, or someone has made a version of it: it is closed)
+        const kept = revised().has(joint.base);
+        flushEdits(); joint = null;
+        if (kept) { editing = null; notice = 'What you were writing together has been kept as a version of the message.'; }
+        setTimeout(publishPresence);
+      }
       document.body.classList.toggle('changing', !!editing);
+      document.body.classList.toggle('doc', isDoc() && nodes.size > 0);
       // (where my thread ends in a message gathered into another, I am reading the one that gathered it)
       if (cursor === null && head !== null && !slot) { const p = lineage(head); if (p.length && p[p.length - 1].id !== head) cursor = p[p.length - 1].id; }
       syncAddress();
+      syncTitle();
       syncAsk();
       const peers = others();
       // In a room the line may have grown since I last looked: I stay at its end.
@@ -4140,7 +4770,7 @@
         head = tailOf(head);
         persist();
         publishPresence();
-        if (nearEnd) requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
+        if (nearEnd && !editing) requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })); // (not while I am writing in a message: the page stays where my caret is)
       }
       if (slot && (!settings.xNav || !nodes.has(slot.from))) slot = null;
       const path = lineage(slot ? upOf(slot.from) : head);
@@ -4255,6 +4885,38 @@
         }
         if (here.length || isCur) article.append(marks(here, '', isCur));
 
+        if ((editing === node.id || liveAt === node.id) && joint) {
+          const bar = el('div', 'node-controls editing'), with_ = gather(others().filter(p => p.open === joint.base));
+          const row = el('span', 'hands');
+          with_.forEach(p => row.append(dot(p)));
+          const word = el('span', 'open-mark', with_.length ? 'writing together' : '');
+          word.title = 'what you type here is in the message as you type it, for everyone, with whose hand it came from; nothing is lost, including what is cut';
+          const keepIt = button('link-btn', 'checkpoint', keepTogether);
+          keepIt.title = 'mark the message as it now stands as a version of it, one that can be gone back to · Cmd+Enter';
+          const leave = button('link-btn', isDoc() ? 'view' : 'done', leaveTogether);
+          leave.title = 'step out; the message stays as you leave it, and anyone can go on writing in it · Enter or Esc';
+          const forkIt = button('link-btn', 'fork', forkTogether);
+          forkIt.title = 'part from this message here: what stands in the box becomes a message of its own beside it, and you go on writing in that one';
+          bar.append(word, row, ...(isDoc() ? [keepIt, leave, forkIt] : [leave, forkIt, keepIt])); // (in a page, view sits where edit does, and parting from it is the last thing offered)
+          const wrap = el('div', 'edit-wrap');
+          wrap.append(editor, caretLayer);
+          drawCarets();
+          if (liveAt === node.id) { // no view to step out to: the play line is here, and moving along it shows the page as it was, in the page's place
+            const vs = versionsOf(node.id), parts = [word, row];
+            if (vs.length > 1) {
+              const vi = vs.indexOf(shown(node.id)), flip = el('span', 'sibling-switcher');
+              flip.title = 'versions of this page (checkpoints) · shift ← →';
+              flip.append(button('link-btn', '‹', () => choose(node.id, vs[(vi - 1 + vs.length) % vs.length].id)), el('span', '', `= ${vi + 1} / ${vs.length}`), button('link-btn', '›', () => choose(node.id, vs[(vi + 1) % vs.length].id)));
+              parts.push(flip);
+            }
+            if (traceOf(shown(node.id))) parts.push(scrubberOf(node.id).row);
+            bar.replaceChildren(...parts, keepIt, forkIt);
+            if (replays.has(node.id)) { bar.classList.add('live'); article.append(textOf(node.id), bar); spine.append(article); return; }
+          }
+          article.append(wrap, bar);
+          spine.append(article);
+          return;
+        }
         if (editing === node.id) {
           const bar = el('div', 'node-controls editing');
           const save = button('link-btn', editMode === 'branch' ? 'fork' : 'revise', saveEdit);
@@ -4331,7 +4993,7 @@
           controls.append(switcher);
         }
         const version = shown(node.id);
-        if (version.trace) {
+        if (traceOf(version)) {
           controls.append(scrubberOf(node.id).row);
           if (replays.has(node.id)) controls.classList.add('live');
           if (hasCuts(version)) {
@@ -4344,14 +5006,37 @@
             controls.append(shape);
           }
         }
-        const fork = button('link-btn', 'fork', () => startEdit(node.id, 'branch'));
+        const fork = button('link-btn', 'fork', () => (isDoc() && settings.trace ? forkFrom(node.id) : startEdit(node.id, 'branch')));
         fork.title = 'write this differently, beside the original; the conversation goes on from your version';
-        const revise = button('link-btn', 'revise', () => startEdit(node.id, 'rewrite'));
-        revise.title = 'write a new version in this place; the replies below are kept';
-        controls.append(fork, revise);
+        // (An earlier version is a place the message has moved on from: to write on from it is to part from what it became, which is a fork.)
+        const earlier = revised().has(shown(node.id).id);
+        const revise = button('link-btn', isDoc() ? 'edit' : 'revise', () => (earlier ? (isDoc() && settings.trace ? forkFrom(node.id) : startEdit(node.id, 'branch')) : settings.trace ? startTogether(node.id) : startEdit(node.id, 'rewrite')));
+        revise.title = earlier ? 'this is an earlier version of the message: writing on from it makes a fork, a message of its own beside this one, and the later versions stay as they are'
+          : settings.trace ? 'write in this message, in place: what you type is there for everyone as you type it, others can write in it at the same moment, and every keystroke is kept with whose it was'
+          : 'write a new version in this place; the replies below are kept (you do not share how you write, so nothing is seen until you save)';
+        const mine = !locked(node.id); // (where I am not among those who write, I am offered the fork and not the pen)
+        if (!isDoc()) controls.append(fork, ...(mine ? [revise] : [])); // (in a page, edit comes after checkpoint, where view is while writing)
+        {
+          const v = shown(node.id), open = isOpen(v.id);
+          if ((open || madeTogether(v)) && !isDoc()) {
+            const on = view.get(node.id) === 'hands';
+            const hands = button('link-btn', on ? 'plain' : 'hands', () => { if (on) view.delete(node.id); else view.set(node.id, 'hands'); render(); });
+            hands.title = on ? '' : 'show whose hand each letter came from, and what was cut';
+            controls.append(hands);
+          }
+          if (open && mine) { // written in since its last version: who is writing in it now, and a way to mark a version here
+            const here = gather(others().filter(p => p.open === v.id));
+            if (here.length) { const row = el('span', 'hands'); here.forEach(p => row.append(dot(p))); row.title = 'writing in this message now'; controls.append(row); }
+            const keepIt = button('link-btn', 'checkpoint', () => { if (keepVersion(node.id)) render(); });
+            keepIt.title = 'this message has been written in since its last version; mark it as it now stands as a version, one that can be gone back to';
+            controls.append(keepIt);
+          }
+        if (isDoc() && !liveDoc() && mine) controls.append(revise);
+        if (isDoc() && !mine && !controls.contains(fork)) controls.append(fork);
+        }
         // Asking my assistant for a new version of this message: the box I dispatch from opens, already saying so,
         // for me to add how it should differ, or to send as it is.
-        if (settings.xAsk && myAssistants().length) {
+        if (settings.xAsk && myAssistants().length && !isDoc()) {
           const again = button('link-btn', 'regenerate', () => {
             if (node.id !== (cursor ?? head)) look(node.id, false);
             openAsk();
@@ -4361,15 +5046,18 @@
           again.title = 'ask your assistant to write a new version of this message in its place; add how it should differ, or send as it is. The versions before stay.';
           controls.append(again);
         }
-        // The address of this message itself, as against "copy invite link", which is where I stand.
-        const share = button('link-btn', 'link', async () => {
-          const address = location.origin + BASE + encodeURIComponent(ROOM) + '/' + locatorOf(node.id) + QUERY;
-          try { await navigator.clipboard.writeText(address); share.textContent = 'copied'; }
-          catch { window.prompt('Link to this message:', address); }
-          setTimeout(() => { share.textContent = 'link'; }, 1400);
-        });
-        share.title = 'copy a link to this message with the thread above it as you are reading it now: it opens the same for anyone, whatever is rewritten later';
-        controls.append(share);
+        // The address of this message itself, as I am reading it now. (A page has no such button: its address bar is the page.)
+        if (!isDoc()) {
+          const share = button('link-btn', 'link', async () => {
+            const address = location.origin + BASE + encodeURIComponent(ROOM) + '/' + locatorOf(node.id) + QUERY;
+            try { await navigator.clipboard.writeText(address); share.textContent = 'copied'; }
+            catch { window.prompt('Link to this message:', address); }
+            setTimeout(() => { share.textContent = 'link'; }, 1400);
+          });
+          share.title = 'copy a link to this message with the thread above it as you are reading it now: it opens the same for anyone, whatever is rewritten later';
+          controls.append(share);
+        }
+        if (isDoc()) controls.append(fork);
         // Where the conversation divides, say so: the control shows how many replies wait here.
         const n = childrenOf(node.id).length;
         if (!isHead && n > 1 && !settings.xRoom) {
@@ -4382,6 +5070,14 @@
           const rule = el('span', 'by-rule' + (isAI(shown(node.id).author) ? ' ai' : ''));
           rule.title = isAI(shown(node.id).author) ? 'written by an assistant' : (shown(node.id).author === me ? 'written by you' : 'written by a person');
           rule.style.setProperty('--a', authorColour(shown(node.id).author));
+          { // (written in by several hands, the rule is divided among them by how much of the text as it stands is each one's)
+            const shares = sharesOf(shown(node.id));
+            if (shares.length > 1) {
+              let at = 0;
+              rule.style.background = 'linear-gradient(to bottom, ' + shares.map(([c, f]) => `${c} ${(at * 100).toFixed(1)}% ${((at += f) * 100).toFixed(1)}%`).join(', ') + ')';
+              rule.title = `written by ${shares.length} hands; the rule is divided by how much of the text is each one's ("hands" shows which words)`;
+            } else if (shares.length === 1) rule.style.setProperty('--a', shares[0][0]);
+          }
           if (isAI(shown(node.id).author)) rule.style.setProperty('--shape', clipOf(shapeOf(shown(node.id).author.slice(0, -AI_SUFFIX.length))));
           { // under the pointer: the writer's id (a digest of their public key) read down the edge, and whether the signature holds
             const v = shown(node.id), base = isAI(v.author) ? v.author.slice(0, -AI_SUFFIX.length) : v.author, ok = proof.get(v.id);
@@ -4522,7 +5218,9 @@
       if (head) peers.forEach(p => { if (p.composing.some(c => nodes.has(c) && tailOf(c) === head)) composer(p, false); });
       if ([...pending.keys()].some(inView)) composer({ id: me, ai: false }, true);
 
-      $('replyInput').placeholder = slot ? 'Begin another line here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
+      $('replyInput').placeholder = slot ? 'Begin a branch here...' : nodes.size ? (head ? 'Reply...' : 'Begin another thread...') : 'Begin...';
+      // (a metalogue that is still one message can be taken up as a page)
+      $('toPageBtn').hidden = !(head && !slot && !isDoc() && [...nodes.values()].filter(n => !isMark(n) && canon(n.id) === n.id).length === 1);
       $('summonBtn').hidden = !(aiReady() && head) || (!!slot && !(nodes.has(slot.from) && upOf(slot.from)));
       $('summonBtn').textContent = settings.kind === 'nano' ? 'summon nano' : 'summon ai here';
       $('stopBtn').hidden = !(halts.size || assistantsBusy().length);
@@ -4531,18 +5229,24 @@
       // A retired line is not written into. Whoever began it can open it again.
       const shut = !slot && settings.xRoom && isRetired(head);
       const met = !slot && settings.xRoom && !shut && joinedBelow(head).length > 0; // (a line that has arrived at a join goes on through it)
-      document.body.classList.toggle('retired-here', shut || met);
+      const notMine = !slot && !shut && !met && locked(head); // (only some write here, and I am not one of them)
+      document.body.classList.toggle('retired-here', shut || met || notMine);
       const bar = $('retiredBar');
-      bar.hidden = !shut && !met;
+      bar.hidden = !shut && !met && !notMine;
       bar.replaceChildren();
+      if (notMine) { const r = index().writers(head); bar.append(el('span', '', (r.who.length === 1 && r.who[0] === r.by ? 'Only its author writes here.' : 'Only the people its author named write here.') + ' What others write in it is not read. You can begin a branch of your own from any message' + (isDoc() ? ', or fork the page.' : '.'))); }
       if (met) { const j = joinedBelow(head)[0]; bar.append(el('span', '', 'This line has joined another. It goes on through where they meet; a new one can still be begun from any message in it. '), button('link-btn', 'go on', () => walk(latestBelow(j), { scroll: true }))); }
       if (shut) {
         const note = index().notes?.get(stretchOf(head));
         const words = note && !/^(Retired\.)?$/.test(note.content.trim()) ? note.content.trim() : '';
-        bar.append(el('span', '', 'This branch is retired. A new one can still be begun from any message in it.' + (words ? ' Left on closing: ' + words : '')));
-        if (beganBy(head) === me) bar.append(button('link-btn', 'reopen', () => { append(head, 'Reopened.', me, { reopen: true }); render(); }));
+        const hid = index().shut?.(canon(head))?.hidden;
+        bar.append(el('span', '', hid ? 'You have hidden this branch. It is hidden for you only; nothing was said in the room.' : 'This branch is retired. A new one can still be begun from any message in it.' + (words ? ' Left on closing: ' + words : '')));
+        if (hid) bar.append(button('link-btn', 'reopen', () => { const x = index(), line = new Set((x.lines.get(x.lineOf.get(canon(head))) || []).map(n => n.id)); for (const id of myHidden().slice()) if (line.has(canon(id))) hideBranch(id, false); render(); }));
+        else if (beganBy(head) === me) bar.append(button('link-btn', 'reopen', () => { append(head, 'Reopened.', me, { reopen: true }); render(); }));
       }
-      $('retireBtn').hidden = !(head && !slot && settings.xRoom && !shut && !met && beganBy(head) === me);
+      $('retireBtn').hidden = !(head && !slot && settings.xRoom && !shut && !met && !notMine);
+      { const own = head && beganBy(head) === me, retireTitle = ($('retireBtn').dataset.t ||= $('retireBtn').title); $('retireBtn').textContent = own ? 'retire this branch' : 'hide this branch'; // (a branch someone else began is not mine to close for everyone: I can put it aside for myself)
+        $('retireBtn').title = own ? retireTitle : 'put this branch aside for yourself: it is set aside at the right of your map and you do not write into it. Nothing is said in the room, and no one else sees it differently. It can be shown again. · ⌘⌫ when the reply box is empty'; }
       $('joinBtn').hidden = !(settings.xJoin && head && !slot && settings.xRoom && !shut && !met && index().lines?.size > 1);
       joining = joining.filter(e => nodes.has(e) && e !== head);
       const jb = $('joinBar');
@@ -4571,9 +5275,11 @@
       }
       carry.hidden = !carry.childNodes.length;
       $('notice').textContent = notice;
-      if (refocus && editing) {
-        editor.focus();
+      if (liveAt !== null && joint && !replays.has(liveAt)) sizeEditor();
+      if (refocus && (editing || liveAt !== null) && document.contains(editor)) { // (the box was taken out and put back by the redraw: I am returned to it without the page moving)
+        editor.focus({ preventScroll: true });
         editor.setSelectionRange(refocus[0], refocus[1]);
+        if (scrollY !== heldY) scrollTo(0, heldY);
       }
     }
 
@@ -4588,6 +5294,29 @@
 
     const composeRecorder = createRecorder({ surface: surfaceOf(input) });
     composeRecorder.start();
+
+    // Escape twice in an empty reply box forgets how I got there: what I typed and took back is
+    // in the record of the writing until I send, and this lets me begin the next message clean.
+    // The first Escape only says so; the second, soon after, does it.
+    let clearArmed = 0;
+    // (said by the box and, since on a new dialogue there is nothing beside the box, in it)
+    let phWas = null;
+    const sayBy = (text, ms) => {
+      $('notice').textContent = text;
+      if (phWas === null) phWas = input.placeholder;
+      input.placeholder = text;
+      setTimeout(() => { if ($('notice').textContent === text) $('notice').textContent = ''; if (input.placeholder === text) { input.placeholder = phWas; phWas = null; } }, ms);
+    };
+    input.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') { clearArmed = 0; return; }
+      if (input.value || e.isComposing || slot || anchor !== null || carrying) return;
+      if (!composeRecorder.session().events.length) return;
+      if (Date.now() - clearArmed > 1000) { clearArmed = Date.now(); sayBy('Escape again clears what was typed here.', 1000); return; }
+      clearArmed = 0;
+      composeRecorder.start(); draftWas = null; quoting = [];
+      try { keepMyDraft(); } catch {}
+      sayBy('Cleared what was typed here.', 2500);
+    });
 
     // Quoting: words selected in a message can be taken along with my next one.
     // Each lands in my draft as a line beginning ">", where I am writing, and I answer beneath
@@ -4737,6 +5466,7 @@
       const content = input.value.trim();
       if (!content) return input.focus();
       if (!slot && settings.xRoom && (isRetired(head) || joinedBelow(head).length)) return;
+      if (!slot && locked(head)) return;
       const recorded = takeTrace(composeRecorder);
       const justBefore = settings.xBeside && !settings.xRoom && head !== null && childrenOf(head).some(c => c.author !== me && Date.now() - c.t < 120_000);
       dropWayBack();
@@ -4761,6 +5491,7 @@
       walk(node.id, { scroll: true });
       if (justBefore) { notice = 'Someone else answered this a moment before you. Their reply is beside yours.'; render(); }
       input.focus();
+      if (isDoc()) return startTogether(node.id); // (a page begun beside a page: I go on writing in it, as in the first)
       if (settings.auto && aiReady()) summon(node.id);
     }
 
@@ -4781,6 +5512,11 @@
     }, true);
     window.addEventListener('keyup', e => { if (e.key === 'Shift') shiftOff(); }, true);
     window.addEventListener('blur', shiftOff);
+    // Alt, held: in a page, what stands beside it is shown for as long as it is held.
+    const altHeld = on => document.body.classList.toggle('alt-held', on);
+    window.addEventListener('keydown', e => { if (e.key === 'Alt') altHeld(true); }, true);
+    window.addEventListener('keyup', e => { if (e.key === 'Alt') altHeld(false); }, true);
+    window.addEventListener('blur', () => altHeld(false));
     // Cmd+Delete, with the reply box empty or not in use: retire the branch I am in, or reopen it.
     window.addEventListener('keydown', e => {
       if (e.key !== 'Backspace' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || editing || slot || $('settings').open) return;
@@ -4791,8 +5527,9 @@
     });
     $('joinBtn').addEventListener('click', () => openFind(true));
     $('retireBtn').addEventListener('click', () => {
-      if (!head || slot || isRetired(head) || beganBy(head) !== me) return;
-      append(head, 'Retired.', me, { retire: true, since: stretchOf(head) });
+      if (!head || slot || isRetired(head)) return;
+      if (beganBy(head) !== me) hideBranch(stretchOf(head), true);
+      else append(head, 'Retired.', me, { retire: true, since: stretchOf(head) });
       // (a trial, `xHome`: having closed a branch, I am taken to the leftmost one still open)
       if (settings.xHome) {
         // ...or rather to the branch I was in before this one, if it is still open; the leftmost open one otherwise
@@ -4851,6 +5588,10 @@
         if (i >= 0 && k >= 0 && k < path.length && k !== i) look(path[k].id);
         return;
       }
+      if (settings.xNav && isDoc() && /Left|Right/.test(e.key)) { // (a page stays put: I go to what is beside it only with Alt held, which is also what shows it)
+        if (e.altKey && step(e.key, e.metaKey)) e.preventDefault();
+        return;
+      }
       if (settings.xNav && settings.xAltMap && e.altKey && /Left|Right/.test(e.key)) {
         const t = slot ? null : acrossMap(e.key === 'ArrowRight' ? 'right' : 'left');
         if (t) cross(t, cursor ?? head, t.to);
@@ -4872,6 +5613,7 @@
       walk(to, { scroll: true });
     });
     input.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing && HOME && !nodes.size) { e.preventDefault(); beginDoc(); return; } // (a new dialogue begun as a page)
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         reply();
@@ -4902,6 +5644,7 @@
     $('stageWireBtn').addEventListener('click', () => { stageWire = !stageWire; render(); });
     $('pageBtn').addEventListener('click', () => { staged = !staged; stageV = null; stageTab = 'index.html'; stageSrc = false; render(); });
     $('stageReload').addEventListener('click', () => { const f = $('stageFrame'), d = f.srcdoc; f.srcdoc = ''; requestAnimationFrame(() => { f.srcdoc = d; }); });
+    $('toPageBtn').addEventListener('click', () => { if (isDoc() || !nodes.size) return; markDoc(ROOM); input.value = ''; composeRecorder.start(); try { keepMyDraft(); } catch {} refreshSide(); render(); scrollTo(0, 0); });
     $('summonBtn').addEventListener('click', () => slot ? summon(upOf(slot.from), slot.from) : summon(head));
 
     // The choice of where a new dialogue is kept, under the box of one not yet begun: a line
@@ -4923,6 +5666,15 @@
         $('keepMine').disabled = !fresh && !mineOnly0;
         $('keepMineRow').classList.toggle('unbuilt', $('keepMine').disabled);
         $('keepMineState').textContent = '';
+        { // who writes, where I stand
+          const at = cursor ?? head, rule = !fresh && at && nodes.has(at) ? index().writers(at) : null;
+          const sole = fresh ? soleWanted : !!(rule && rule.who), can = fresh ? !!(nostr || signer) : !!rule && rule.by === me;
+          $('keepSole').checked = sole; $('keepAny').checked = !sole;
+          $('keepSole').disabled = $('keepAny').disabled = !can;
+          $('keepAnyRow').classList.toggle('unbuilt', !can); $('keepSoleRow').classList.toggle('unbuilt', !can);
+          $('keepSoleRow').querySelector('span').textContent = rule && rule.who && !(rule.who.length === 1 && rule.who[0] === me) ? (rule.who.length === 1 ? 'Only its author' : `Only ${rule.who.length} named`) : 'Only me';
+          $('keepSoleState').textContent = can ? (fresh ? '' : 'from here on') : fresh ? 'needs this browser\'s key' : rule ? 'set by whoever began this branch' : '';
+        }
         $('keepAssist').checked = assistIn && !!settings.follow;
         $('keepAssist').disabled = !settings.follow;
         $('keepAssistRow').classList.toggle('unbuilt', !settings.follow);
@@ -4987,7 +5739,7 @@
     // (a dialogue not yet begun takes the choice I made last)
     const keepFresh = () => {
       // (private rooms made for a dialogue that was never begun are let go)
-      for (const [room, p] of Object.entries(privs)) if (p.fresh && room !== ROOM && !localStorage.getItem(`dialogue:tree:${room}`)) delete privs[room];
+      for (const [room, p] of Object.entries(privs)) if (p.fresh && room !== ROOM && !store.has(`dialogue:tree:${room}`)) delete privs[room];
       if (HOME && !nodes.size) {
         keep(ROOM, settings.readBy === 'mine' ? [] : relayList((settings.keepOn || []).join(' ')));
         if (settings.withAssist === false) noassist[ROOM] = true; else delete noassist[ROOM];
@@ -5010,6 +5762,14 @@
       $('replyInput').value = draft;
       showKeep(true);
     };
+    const chooseWriters = only => {
+      if (HOME && !nodes.size) { soleWanted = only; drawKeep(); return; }
+      const at = cursor ?? head, rule = at && nodes.has(at) ? index().writers(at) : null;
+      if (rule && rule.by === me && !!rule.who !== only) sayWriters(at, only);
+      render();
+    };
+    $('keepAny').addEventListener('change', () => chooseWriters(false));
+    $('keepSole').addEventListener('change', () => chooseWriters(true));
     $('keepLink').addEventListener('change', () => chooseReaders('link'));
     $('keepMine').addEventListener('change', () => chooseReaders('mine'));
     // Whether my assistant comes. For a dialogue not yet begun the choice is remembered for the next;
@@ -5119,7 +5879,9 @@
     // Opening a dialogue shows its most recent entry, at the foot of the page. If nothing was
     // held when the page opened, the same is done once, when the dialogue first arrives.
     let awaitingFirst = nodes.size === 0;
-    const toLatest = () => requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    // (a page is read from its top; a dialogue from its latest)
+    // (A new dialogue has its box at the top and what there is to go to beneath it: the latest place there is the box.)
+    const toLatest = () => requestAnimationFrame(() => window.scrollTo(0, isDoc() || (HOME && !nodes.size) ? 0 : document.documentElement.scrollHeight));
 
     // ───────────────────────── opening another dialogue, in place ─────────────────────────
     // The page stays; the room is put away and another taken up. Only one room is live at a time.
@@ -5146,6 +5908,7 @@
       [...replays.keys()].forEach(place => stopReplay(place, false));
       scrubbers.clear();
       view.clear();
+      if (joint) { flushEdits(); joint = null; }
       editing = null;
       editRecorder.reset();
       drafts.clear();
@@ -5158,7 +5921,7 @@
       cameFrom = null;
       notice = '';
       const old = room;
-      room = presence = sendNodes = sendDraftTo = sendPage = sendCursor = sendKnock = null;
+      room = presence = sendNodes = sendDraftTo = sendPage = sendCursor = sendKnock = sendEdits = null;
       if (held) { held.close(); held = null; }
       rehold = () => {};
       clearCursors();
@@ -5175,6 +5938,7 @@
       VISIT = HOME ? null : next.at || null;
       TREE_KEY = `dialogue:tree:${ROOM}`;
       loadTree();
+      loadOpen();
       cameBy.length = 0;
       visit = visitFor(VISIT);
       awaitingFirst = nodes.size === 0;
@@ -5211,11 +5975,11 @@
         if (!list.length) return;
         const first = list.filter(n => n.parent === null && !n.revises).sort((a, b) => a.t - b.t)[0] || list[0];
         const reads = list.filter(n => n.revises === first.id).sort((a, b) => b.t - a.t)[0] || first; // as last revised
-        known.push({ room, opens: reads.content, count: new Set(list.map(n => n.revises || n.id)).size, t: Math.max(...list.map(n => n.t)) });
+        const said = list.filter(n => !isMark(n)).sort((a, b) => b.t - a.t)[0] || first; // the latest thing written in it
+        known.push({ room, opens: reads.content, last: said.content, count: new Set(list.filter(n => !isMark(n)).map(n => n.revises || n.id)).size, t: Math.max(...list.map(n => n.t)) });
       };
       add(ROOM, [...nodes.values()]); // this one as it stands now, not as last saved
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
+      for (const key of store.keys()) {
         if (!key.startsWith('dialogue:tree:') || key === TREE_KEY) continue;
         add(key.slice('dialogue:tree:'.length), store.get(key, {}).nodes || []);
       }
@@ -5233,6 +5997,17 @@
       store.set('dialogue:names', petnames);
       try { beFollowed(); } catch {} // (my assistant is told what I call my dialogues, so we can speak of them; no one else is)
     }
+    // The same name, where I am reading: a line at the top of the dialogue or page that I can write in.
+    function syncTitle() {
+      const box = $('roomTitle');
+      box.hidden = HOME && !nodes.size;
+      if (document.activeElement !== box) box.value = petnames[ROOM] || '';
+      const first = [...nodes.values()].filter(n => n.parent === null && !n.revises).sort((a, b) => a.t - b.t)[0];
+      box.placeholder = first ? first.content.replace(/\s+/g, ' ').slice(0, 48) : 'untitled';
+      document.title = petnames[ROOM] || 'metalogue';
+    }
+    $('roomTitle').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } else if (e.key === 'Escape') { e.preventDefault(); e.target.value = petnames[ROOM] || ''; e.target.blur(); } });
+    $('roomTitle').addEventListener('blur', e => { if ((petnames[ROOM] || '') !== e.target.value.trim()) { petname(ROOM, e.target.value); refreshSide(); syncTitle(); } });
     function renameIn(row, room, opens) {
       const a = row.querySelector('a.side-item'), box = el('input', 'side-rename');
       box.type = 'text';
@@ -5248,7 +6023,39 @@
       box.focus();
       box.select();
     }
+    // The front. Under the box of a new dialogue, what there is to go to: what I have pinned
+    // first, then the rest by when each was last written in, the ones being written in now marked.
+    // (So far only what this browser holds. What others have published is to come to the same place.)
+    const pins = () => store.get('dialogue:pins', []);
+    function drawFront() {
+      const box = $('front'), on = HOME && !nodes.size;
+      box.hidden = !on;
+      if (!on) { box.replaceChildren(); return; }
+      const pinned = pins(), all = knownDialogues().filter(k => k.room !== ROOM);
+      const order = [...pinned.map(r => all.find(k => k.room === r)).filter(Boolean), ...all.filter(k => !pinned.includes(k.room))];
+      box.replaceChildren();
+      if (!order.length) return;
+      box.append(el('h4', '', 'In this browser'));
+      for (const k of order.slice(0, 200)) {
+        const row = el('div', 'front-row'), a = el('a', 'front-card'), meta = el('div', 'front-meta');
+        const page = pagesKnown().includes(k.room), isPin = pinned.includes(k.room), live = Date.now() - k.t < 120_000;
+        a.href = BASE + encodeURIComponent(k.room);
+        if (live) { const d = el('span', 'live'); d.title = 'written in just now'; meta.append(d); }
+        meta.append(el('span', '', [isPin ? 'pinned' : '', page ? 'page' : `metalogue · ${k.count} message${k.count === 1 ? '' : 's'}`, privs[k.room] ? 'private' : '', ago(k.t)].filter(Boolean).join(' · ')));
+        const flat = t => t.replace(/\s+/g, ' ').trim();
+        const title = petnames[k.room] || flat(k.opens.split('\n')[0]).slice(0, 120);
+        // (a page shows how it reads past its first line; a metalogue, the last thing said in it)
+        const rest = page ? k.opens.split('\n').slice(petnames[k.room] ? 0 : 1).join('\n').trim() : (k.last !== k.opens || petnames[k.room] ? k.last : '');
+        a.append(meta, el('div', 'front-title', title));
+        if (rest) a.append(el('div', 'front-snip', rest.slice(0, 400)));
+        const pin = button('front-pin' + (isPin ? ' on' : ''), isPin ? 'unpin' : 'pin', () => { store.set('dialogue:pins', isPin ? pins().filter(r => r !== k.room) : [k.room, ...pins()].slice(0, 100)); drawFront(); });
+        pin.title = isPin ? 'no longer keep this at the top' : 'keep this at the top of your front';
+        row.append(a, pin);
+        box.append(row);
+      }
+    }
     function refreshSide() {
+      try { drawFront(); } catch {}
       const list = $('sideList');
       if (!list || !document.body.classList.contains('side-open')) return;
       list.replaceChildren();
@@ -5263,7 +6070,7 @@
           if (!confirm(privs[k.room]
             ? 'Forget this private dialogue in this browser?\n\nThis browser\'s copy and its key are removed. Anyone else in it keeps theirs. One between you and one other person can be opened again from the edge of a message of theirs; any other needs its key sent to you again.'
             : 'Forget this dialogue in this browser?\n\nOnly this browser\'s copy is removed. Anyone else who has it keeps theirs, and it comes back if you open its link while they are here.')) return;
-          localStorage.removeItem(`dialogue:tree:${k.room}`);
+          store.remove(`dialogue:tree:${k.room}`); store.remove(`dialogue:open:${k.room}`);
           petname(k.room, '');
           if (privs[k.room]) { delete privs[k.room]; keepPrivs(); } // (a private dialogue's key goes with it)
           keep(k.room, []);
@@ -5306,9 +6113,12 @@
       $('sideBtn').setAttribute('aria-expanded', String(open));
       store.set('dialogue:side', open ? 'open' : 'closed');
       refreshSide();
+      try { if (nodes.size) render(); } catch {} // (the map is drawn to the room beside the column, which has just changed)
     }
     $('sideNew').href = $('sideName').href = BASE;
     $('sideBtn').addEventListener('click', () => setSide(!document.body.classList.contains('side-open')));
+    // Cmd+\ (Ctrl+\): the list of dialogues, opened or shut.
+    window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === '\\' || e.code === 'Backslash')) { e.preventDefault(); setSide(!document.body.classList.contains('side-open')); } });
     window.addEventListener('storage', e => { if (e.key?.startsWith('dialogue:tree:')) refreshSide(); });
     // On a narrow screen the side lies over the page; a click on the page puts it away.
     document.querySelector('main').addEventListener('click', () => { if (innerWidth < 900 && document.body.classList.contains('side-open')) setSide(false); });
