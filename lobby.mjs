@@ -18,7 +18,11 @@ await room.getSelf();
 const open = room.makeUserState('open', null);
 // I say that I am here, under my own key: the person's page then knows which key holds their
 // follow link, and can vouch for it.
-open.set({ follower: true, t: Date.now() });
+// With it goes the binding of my key of the Nostr kind, if I have one: a private dialogue's key is
+// sealed to that key, and the page could otherwise only learn it by meeting me in an open dialogue.
+let bind = null;
+try { bind = process.env.METALOGUE_BIND ? JSON.parse(process.env.METALOGUE_BIND) : null; } catch {}
+open.set({ follower: true, t: Date.now(), ...(bind ? { bind } : {}) });
 let last = '', lastNames = '', leftAt = Date.now();
 const heed = () => {
   // Each of their open pages says which dialogue it shows; the most recently opened wins.
@@ -31,7 +35,12 @@ const heed = () => {
   if (names && JSON.stringify(names) !== lastNames) { lastNames = JSON.stringify(names); process.send({ names }); }
   // (a dialogue they have just said is to be without their assistant)
   for (const v of Object.values(open.getAll())) if (v && typeof v.leave === 'string' && typeof v.lt === 'number' && v.lt > leftAt) { leftAt = v.lt; if (last.includes('/' + v.leave)) last = ''; process.send({ leave: v.leave }); }
-  if (!newest.link || newest.link === last) return;
+  if (!newest.link) return;
+  if (newest.link === last) {
+    // (the same dialogue, said again: if keys come with it they may be new ones, sealed to me since I was first told of it)
+    if (Array.isArray(newest.knocks) && newest.knocks.length) process.send({ knocks: newest.knocks.slice(0, 8), again: newest.link });
+    return;
+  }
   last = newest.link;
   process.send({ link: newest.link, knocks: Array.isArray(newest.knocks) ? newest.knocks.slice(0, 8) : [] }); // (with the keys of a private dialogue, sealed, if it is one)
 };
