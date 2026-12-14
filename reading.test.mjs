@@ -119,3 +119,76 @@ test('what a message knew of is what it saw, not what carries an earlier clock',
   assert.equal(knowing(nodes, ['c'])(nodes.get('a2')), true);
   assert.equal(knowing(nodes, ['b', 'a2'])(nodes.get('a2')), true);
 });
+
+test('a branch hidden by its reader reads as set aside for them, and says nothing in the room', () => {
+  clock = 1000;
+  const nodes = [msg('a1', null, A), msg('a2', 'a1', B, { seen: [] }), msg('f1', 'a1', B, { fork: true, seen: [] }), msg('f2', 'f1', B, { seen: [] })];
+  const map = new Map(nodes.map(n => [n.id, n]));
+  const plain = read(map, () => 'ok'), mine = read(map, () => 'ok', { hidden: ['f1', 'nothing-by-this-name'] });
+  assert.equal(plain.shutAt.size, 0);
+  assert.deepEqual([...mine.shutAt].sort(), ['f1', 'f2']);
+  assert.ok(mine.gone.has('f1') && mine.aside.has('f1') && !mine.gone.has('a2'));
+  assert.equal(mine.shut('f2').hidden, true);
+  assert.equal(mine.shut('a2'), null);
+});
+
+// Who writes
+const C = 'CCCCCCCCCCCCCCCCCCCCCC';
+const ids = x => [...x.lines.values()].flat().map(n => n.id).sort();
+const readOf = (nodes, proof = () => 'ok') => read(new Map(nodes.map(n => [n.id, n])), proof);
+
+test('where only some may write, what other hands wrote is not read; a fork of theirs is', () => {
+  clock = 1000;
+  const x = readOf([
+    msg('a1', null, A), msg('w1', 'a1', A, { writers: [A] }),
+    msg('a2', 'a1', A, { seen: [] }), msg('b1', 'a2', B, { seen: [] }), msg('a3', 'b1', A, { seen: [] }),
+    msg('a1v2', null, B, { revises: 'a1' }), msg('a1v3', null, A, { revises: 'a1' }),
+    msg('f1', 'a2', B, { fork: true, seen: [] }), msg('f2', 'f1', B, { seen: [] }), msg('f3', 'f2', C, { seen: [] }),
+  ]);
+  assert.deepEqual(ids(x), ['a1', 'a2', 'f1', 'f2', 'f3']); // b1 and what answered it are left out; B's fork is B's own, and open
+  assert.deepEqual(x.versions.get('a1').map(n => n.id), ['a1', 'a1v3']);
+  assert.deepEqual(x.writers('a2'), { by: A, who: [A] });
+  assert.deepEqual(x.writers('f2'), { by: B, who: null });
+  assert.ok(x.mayWrite(A, 'a2') && !x.mayWrite(B, 'a2') && x.mayWrite(C, 'f1'));
+  assert.deepEqual([...x.unread].sort(), ['a1v2', 'a3', 'b1']);
+});
+
+test('the rule is set by whoever began the branch, holds from where it is set, and can be lifted further down', () => {
+  clock = 1000;
+  const x = readOf([
+    msg('a1', null, A), msg('b1', 'a1', B, { seen: [] }), msg('a2', 'b1', A, { seen: [] }),
+    msg('wB', 'a2', B, { writers: [B] }), // not B's to say: A began this
+    msg('wA', 'a2', A, { writers: [A, C] }),
+    msg('b2', 'a2', B, { seen: [] }), msg('c1', 'a2', C, { seen: [] }), msg('a3', 'c1', A, { seen: [] }),
+    msg('wOpen', 'a3', A, { writers: [] }), msg('b3', 'a3', B, { seen: [] }),
+  ]);
+  assert.deepEqual(ids(x), ['a1', 'a2', 'a3', 'b1', 'b3', 'c1']);
+  assert.deepEqual(x.writers('b1'), { by: A, who: null }); // above the mark, as it was
+  assert.equal(x.writers('a3').who, null);
+});
+
+test('a rule counts only if its signature holds, and under it so does a message; an assistant writes where its person may', () => {
+  clock = 1000;
+  const list = [
+    msg('a1', null, A), msg('w1', 'a1', A, { writers: [A] }),
+    msg('a2', 'a1', A, { seen: [] }), msg('ai1', 'a2', A + '/ai', { seen: [] }),
+    msg('v1', 'a1', A, { vouch: C }), msg('ai2', 'ai1', C + '/ai', { seen: [] }), msg('ai3', 'ai2', B + '/ai', { seen: [] }),
+  ];
+  assert.deepEqual(ids(readOf(list)), ['a1', 'a2', 'ai1', 'ai2']);
+  assert.deepEqual(ids(readOf(list, id => id === 'w1' ? 'bad' : 'ok')), ['a1', 'a2', 'ai1', 'ai2', 'ai3']); // no rule: all read
+  assert.deepEqual(ids(readOf(list, id => id === 'a2' ? 'none' : 'ok')), ['a1']); // unsigned under a rule: not known to be A's
+});
+
+test('the reading with a rule in it does not depend on the order of arrival', () => {
+  clock = 1000;
+  const list = [msg('a1', null, A), msg('w1', 'a1', A, { writers: [A] }), msg('a2', 'a1', A, { seen: [] }), msg('b1', 'a2', B, { seen: [] }), msg('a3', 'b1', A, { seen: [] }), msg('f1', 'b1', C, { fork: true, seen: [] })];
+  const want = shape(list);
+  for (let seed = 1; seed <= 20; seed++) assert.equal(shape(shuffled(list, seed)), want);
+});
+
+test('with no rule set, a place is open and still names who began its branch', () => {
+  clock = 1000;
+  const x = readOf([msg('a1', null, A), msg('b1', 'a1', B, { seen: [] }), msg('f1', 'b1', B, { fork: true, seen: [] })]);
+  assert.deepEqual(x.writers('b1'), { by: A, who: null });
+  assert.deepEqual(x.writers('f1'), { by: B, who: null });
+});

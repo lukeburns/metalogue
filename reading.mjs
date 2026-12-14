@@ -35,14 +35,108 @@ export function knowing(nodes, ids) {
   return b => seen.has(b.id) || b.t <= clock;
 }
 
-export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
+// A mark is a message that is not shown: it says something about the messages around it.
+export const isMark = n => !!(n.retire || n.reopen || n.vouch || n.move || n.writers !== undefined);
+
+// Who writes. Nothing here can stop a message being sent, but every message is signed, so who
+// may write is a rule of reading: a place says whose hands count, and every reader leaves out
+// what other hands wrote there. The rule is itself a signed mark (`writers`: the people who may
+// write from here; an empty list opens it again), set at a message by whoever began the branch
+// that message is in, where a branch begins at a first message or at a fork. It holds for what
+// is written at that message and under it, until another such mark further down says otherwise.
+//   - A reply, or a version of a message, from a hand the rule does not name is left out, and so
+//     is one whose signature does not hold, since then whose hand it is cannot be known.
+//   - A fork is always let in. Begun by someone the rule does not name, it is a place of their
+//     own: the rule above does not reach into it, and they may set one there.
+// An assistant writes where the person it speaks for may: one under a named person's own key, or
+// one a named person vouches for.
+// Returns the messages that are read, and for any place the rule in force there.
+function admit(all, proofOf) {
+  const place = new Map(); // message -> the place it is a version of, or (a mark) was set at
+  for (const n of all.values()) {
+    let cur = n;
+    const seen = new Set();
+    for (let back; (back = isMark(cur) ? cur.parent : cur.revises) && all.has(back) && !seen.has(cur.id);) { seen.add(cur.id); cur = all.get(back); }
+    place.set(n.id, cur.id);
+  }
+  const rules = new Map(), vouched = new Map();
+  for (const n of all.values()) {
+    if (n.vouch && proofOf(n.id) === 'ok') { if (!vouched.has(n.vouch)) vouched.set(n.vouch, new Set()); vouched.get(n.vouch).add(n.author); }
+    if (n.writers === undefined || proofOf(n.id) !== 'ok') continue;
+    const c = place.get(n.id);
+    if (c === n.id) continue; // (set at nothing I hold)
+    if (!rules.has(c)) rules.set(c, []);
+    rules.get(c).push(n);
+  }
+  const allows = (st, who) => {
+    if (!st.writers) return true;
+    const ai = who.endsWith(AI_SUFFIX), base = ai ? who.slice(0, -AI_SUFFIX.length) : who;
+    return st.writers.has(base) || (ai && [...(vouched.get(base) || [])].some(w => st.writers.has(w)));
+  };
+  const OPEN = { owner: null, writers: null };
+  const states = new Map();
+  // the rule for what is written at a place and under it
+  const stateOf = c => {
+    if (states.has(c)) return states.get(c);
+    const n = all.get(c);
+    if (!n) return OPEN;
+    // (walked from the top down, without recursion: a thread may be very long)
+    const chain = [];
+    for (let cur = n; cur && !states.has(cur.id) && !chain.includes(cur); cur = cur.parent === null ? null : all.get(place.get(cur.parent) ?? cur.parent)) chain.push(cur);
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const m = chain[i], p = m.parent === null ? null : place.get(m.parent) ?? m.parent;
+      const above = p === null ? null : states.get(p) ?? OPEN;
+      let st = !above || !all.has(p) ? { owner: m.author, writers: null }
+        : m.fork ? { owner: m.author, writers: allows(above, m.author) ? above.writers : null }
+        : above;
+      for (const mark of (rules.get(m.id) || []).sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : 1)))
+        if (mark.author === st.owner) st = { owner: st.owner, writers: mark.writers.length ? new Set(mark.writers) : null };
+      states.set(m.id, st);
+    }
+    return states.get(c);
+  };
+  if (!rules.size) return { nodes: all, ruleAt: id => stateOf(place.get(id) ?? id), allows, out: new Set() }; // (no rule anywhere: all is read, and a place still has someone who began it)
+  const out = new Set();
+  const sure = n => { const v = proofOf(n.id); return v !== 'bad' && v !== 'none'; };
+  const places = [...all.values()].filter(n => place.get(n.id) === n.id && !isMark(n));
+  // (a place is judged before what was written under it: by its distance from the top)
+  const depthOf = new Map();
+  const depth = n => { let d = 0; const path = []; for (let cur = n; cur && !depthOf.has(cur.id) && d < 100000; cur = cur.parent === null ? null : all.get(place.get(cur.parent) ?? cur.parent)) { path.push(cur); d++; } let base = 0; const top = path[path.length - 1], up = top && top.parent !== null ? all.get(place.get(top.parent) ?? top.parent) : null; if (up && depthOf.has(up.id)) base = depthOf.get(up.id) + 1; path.reverse().forEach((m, i) => depthOf.set(m.id, base + i)); return depthOf.get(n.id); };
+  places.forEach(depth);
+  for (const n of places.sort((a, b) => depthOf.get(a.id) - depthOf.get(b.id))) {
+    if (n.parent === null) continue;
+    const p = place.get(n.parent) ?? n.parent;
+    if (out.has(p)) { if (!n.fork) out.add(n.id); continue; } // (what answers a message left out goes with it; a fork from it stands by itself)
+    const st = stateOf(p);
+    if (st.writers && !n.fork && !(allows(st, n.author) && sure(n))) out.add(n.id);
+  }
+  for (const n of all.values()) {
+    if (isMark(n) || !n.revises) continue;
+    const c = place.get(n.id);
+    if (c === n.id) continue;
+    const st = stateOf(c);
+    if (out.has(c) || (st.writers && !(allows(st, n.author) && sure(n)))) out.add(n.id);
+  }
+  // (a version made from one that is left out has nothing to stand on)
+  for (let again = true; again;) { again = false; for (const n of all.values()) if (n.revises && !out.has(n.id) && out.has(n.revises)) { out.add(n.id); again = true; } }
+  if (!out.size) return { nodes: all, ruleAt: id => stateOf(place.get(id) ?? id), allows, out };
+  const kept = new Map();
+  for (const [id, n] of all) if (!out.has(id)) kept.set(id, n);
+  return { nodes: kept, ruleAt: id => stateOf(place.get(id) ?? id), allows, out };
+}
+
+export function read(all, proofOf = () => undefined, { rooms = true, hidden = null } = {}) {
+  const ruled = admit(all, proofOf), nodes = ruled.nodes;
+  // who writes at a message and under it, and whether someone may
+  const writers = id => { const st = ruled.ruleAt(id); return { by: st.owner, who: st.writers ? [...st.writers] : null }; };
+  const mayWrite = (who, id) => ruled.allows(ruled.ruleAt(id), who);
   const canonOf = new Map();
   for (const n of nodes.values()) {
     let cur = n;
     const seen = new Set();
     // (A retire or reopen is a mark, not a message: it is never shown, and anything that
     // points at it is taken to point at the message it was written after.)
-    for (let back; (back = cur.retire || cur.reopen || cur.vouch || cur.move ? cur.parent : cur.revises) && nodes.has(back) && !seen.has(cur.id);) {
+    for (let back; (back = isMark(cur) ? cur.parent : cur.revises) && nodes.has(back) && !seen.has(cur.id);) {
       seen.add(cur.id);
       cur = nodes.get(back);
     }
@@ -53,7 +147,7 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
   const kids = new Map();
   const marks = [];
   for (const n of nodes.values()) {
-    if (n.retire || n.reopen || n.vouch || n.move) { marks.push(n); continue; }
+    if (isMark(n)) { marks.push(n); continue; }
     const c = at(n.id);
     if (!versions.has(c)) versions.set(c, []);
     versions.get(c).push(n);
@@ -87,7 +181,7 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
     while (left.length) { const i = left.findIndex(n => !left.some(m => m !== n && n.saw !== undefined && past(n).has(m.id))); out.push(...left.splice(i < 0 ? 0 : i, 1)); }
     return out;
   };
-  if (!rooms) return { canonOf, versions, kids };
+  if (!rooms) return { canonOf, versions, kids, writers, mayWrite, unread: ruled.out };
 
   // Rooms. A line is a room: a message written into it stays in it, whoever else wrote at
   // the same moment, and only a message marked `fork` starts another. Underneath, the
@@ -190,7 +284,10 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
     // answers one of the run's goes with the run, not with the thread it was taken from.
     for (const m of list.slice(j + 1)) if (after(m, n) && inRun.has(par(m))) { run.push(m); inRun.add(m.id); }
     let cyc = false;
-    for (let c = to, hops = 0; c && hops < 10000; c = up.get(c) ?? null, hops++) if (inRun.has(c)) { cyc = true; break; }
+    // (A place further along the same thread is not beneath the run once the run is lifted out: the thread
+    // closes up behind it. So the climb stops at the first message of this thread that is staying.)
+    const staying = new Set(list.filter(m => !inRun.has(m.id)).map(m => m.id));
+    for (let c = to, hops = 0; c && hops < 10000; c = up.get(c) ?? null, hops++) { if (inRun.has(c)) { cyc = true; break; } if (staying.has(c)) break; }
     if (cyc) continue;
     const prev = i > 0 ? list[i - 1].id : up.get(list[0].id) ?? null, oldFirst = list[0].id;
     { const keep = list.filter(m => !inRun.has(m.id)); list.length = 0; list.push(...keep); }
@@ -241,8 +338,17 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
     const stand = shuts.filter(c => !(openings.get(list) || []).some(o => after(o, c.note) && may(o.author, list, c.from, list.length)));
     if (stand.length) closed.set(list, stand.reduce((a, b) => (b.from < a.from ? b : a), stand[stand.length - 1])); // (the widest, and of equals the latest)
   }
+  // Hidden. A reader may put a branch aside for themselves alone (`hidden`: the first messages of
+  // the stretches they hid). It reads to them as a retired one does, set aside on the map and not
+  // written into, and to no one else as anything: nothing is said in the room. It is how a branch
+  // whose beginner is gone, and so can never be retired, is still got out of the way.
+  for (const id of hidden || []) {
+    const place = nodes.has(id) ? at(id) : null, list = place && lines.get(lineOf.get(place));
+    const from = list ? list.findIndex(m => m.id === place) : -1, was = list && closed.get(list);
+    if (from >= 0 && (!was || from < was.from)) closed.set(list, { from, note: null, hidden: true });
+  }
   const notes = new Map(); // first message of a retired stretch -> the mark that closed it
-  for (const [list, { from, note }] of closed) { retired.add(list[from].id); notes.set(list[from].id, note); for (const n of list.slice(from)) shutAt.add(n.id); }
+  for (const [list, { from, note }] of closed) { retired.add(list[from].id); if (note) notes.set(list[from].id, note); for (const n of list.slice(from)) shutAt.add(n.id); }
   // What is set aside on the map: every retired message, and with it any message that has
   // nothing left below it but retired branches, so a thread whose every continuation has
   // been retired goes with them and does not stay behind as a stub among the open ones.
@@ -257,6 +363,6 @@ export function read(nodes, proofOf = () => undefined, { rooms = true } = {}) {
   for (const [u, list] of vkids) list.sort((a, b) => (aside.has(a.id) ? 1 : 0) - (aside.has(b.id) ? 1 : 0)
     || (cont.get(u) === a.id ? -1 : cont.get(u) === b.id ? 1 : 0) || a.t - b.t);
   // whether a thread is closed at this message, and if so who may open it
-  const shut = id => { const list = lines.get(lineOf.get(id)), was = list && closed.get(list); return was && shutAt.has(id) ? { mine: who => may(who, list, was.from, list.length), by: list[was.from].author } : null; };
-  return { canonOf, versions, kids: vkids, up, cont, lineOf, lines, before, retired, shutAt, startOf, may, notes, gone, aside, vouched, cuts, movedFrom, shut, joins, joined };
+  const shut = id => { const list = lines.get(lineOf.get(id)), was = list && closed.get(list); return was && shutAt.has(id) ? (was.hidden ? { mine: () => true, by: null, hidden: true } : { mine: who => may(who, list, was.from, list.length), by: list[was.from].author }) : null; };
+  return { canonOf, versions, kids: vkids, up, cont, lineOf, lines, before, retired, shutAt, startOf, may, notes, gone, aside, vouched, cuts, movedFrom, shut, joins, joined, writers, mayWrite, unread: ruled.out };
 }

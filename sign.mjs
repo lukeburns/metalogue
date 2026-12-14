@@ -27,6 +27,7 @@ export function payloadOf(n) {
   if (n.reopen) said.push('reopen');
   if (n.of !== undefined) said.push('of:' + n.of);
   if (n.vouch !== undefined) said.push('vouch:' + n.vouch);
+  if (n.writers !== undefined) said.push('writers:' + n.writers.join(','));
   if (n.move !== undefined) said.push('move:' + n.move + ':' + (n.upto ?? '') + ':' + n.to);
   if (n.folds !== undefined) said.push('folds:' + n.folds.join(','));
   if (n.joins !== undefined) said.push('joins:' + n.joins.join(','));

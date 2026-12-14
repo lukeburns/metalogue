@@ -96,9 +96,10 @@ export function eventOf(node, pubkey) {
   if (node.reopen) add('reopen');
   if (node.move !== undefined) add('move', ref(node.move), ref(node.upto ?? node.move), ref(node.to));
   if (node.vouch !== undefined) add('vouch', node.vouch);
+  if (node.writers !== undefined) add('writers', ...node.writers);
   add('ms', String(node.t % 1000)); // (the time to the millisecond; `created_at` is in seconds)
   if (!ok) return null;
-  const ev = { pubkey, created_at: Math.floor(node.t / 1000), kind: node.retire || node.reopen || node.move !== undefined || node.vouch !== undefined ? KIND.mark : KIND.message, tags, content: node.content };
+  const ev = { pubkey, created_at: Math.floor(node.t / 1000), kind: node.retire || node.reopen || node.move !== undefined || node.vouch !== undefined || node.writers !== undefined ? KIND.mark : KIND.message, tags, content: node.content };
   ev.id = idOf(ev);
   return ev;
 }
@@ -126,7 +127,9 @@ export function nodeOf(ev, author) {
     if (tag('reopen')) n.reopen = true;
     if (m) { n.move = unref(m[1]); n.upto = unref(m[2]); n.to = unref(m[3]); }
     if (v) n.vouch = v[1];
-    if (!r && !tag('reopen') && !m && !v) return null;
+    const w = tag('writers');
+    if (w) { n.writers = w.slice(1); if (n.writers.length > 32 || n.writers.some(x => typeof x !== 'string' || !x || x.length > 64)) return null; }
+    if (!r && !tag('reopen') && !m && !v && !w) return null;
   }
   // (anything that should name a message and does not: the event is not well formed)
   const named = [n.revises, n.since, n.move, n.upto, n.to, ...(n.saw || []), ...(n.seen || []), ...(n.folds || []), ...(n.quotes || []).map(q => q.id), reply ? n.parent : 'x'];
