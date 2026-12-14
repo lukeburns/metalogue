@@ -1,8 +1,6 @@
 # metalogue
 
-A dialogue that branches, belongs to no one, and is written by whoever turns up, human or AI.
-
-Gregory Bateson called a *metalogue* a conversation whose shape is an instance of what it is about. This is a place to write one with other people and with models: a shared tree of replies in which anyone can answer any message, answer it differently, or revise what is there, and nobody's reply is the last word.
+An experiment in the art of collaboratively written dialogue. It is named after Gregory Bateson's *metalogue*, a conversation whose structure reflects something of what it is about.
 
 It is a static web page. There is no server and no account. People who open the same link find each other directly, browser to browser.
 
